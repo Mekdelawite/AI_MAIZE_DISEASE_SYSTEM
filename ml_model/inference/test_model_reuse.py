@@ -2,6 +2,7 @@
 """Focused checks for inference model reuse and mandatory validity gating."""
 
 import importlib
+import sys
 import threading
 import types
 from pathlib import Path
@@ -103,7 +104,13 @@ def test_concurrent_predictor_creation_loads_once(monkeypatch):
     inference_dir = Path(__file__).resolve().parent
     monkeypatch.syspath_prepend(str(inference_dir))
 
-    from ml_model.inference import predictor as predictor_module
+    # Keep importing the predictor from opening the production log file.
+    logger_stub = types.ModuleType("logger")
+    logger_stub.log_prediction = lambda **_kwargs: None
+    logger_stub.log_error = lambda **_kwargs: None
+    monkeypatch.setitem(sys.modules, "logger", logger_stub)
+
+    import predictor as predictor_module
 
     class FakeModel:
         def predict(self, *_args, **_kwargs):
