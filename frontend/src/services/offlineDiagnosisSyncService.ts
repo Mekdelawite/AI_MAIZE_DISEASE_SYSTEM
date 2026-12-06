@@ -2,6 +2,10 @@
 import { apiRequest } from './api';
 import { diagnosisService } from './diagnosisService';
 import { offlineDiagnosisStore } from './offlineDiagnosisStore';
+import {
+  MAX_DIAGNOSIS_IMAGE_BYTES,
+  prepareDiagnosisImage,
+} from './imagePreparation';
 
 interface OfflineSyncResponse {
   operation_id: string;
@@ -28,10 +32,7 @@ export interface OfflineSyncSummary {
   remaining: number;
 }
 
-const MAX_SYNC_REQUEST_IMAGE_BYTES = 4.5 * 1024 * 1024;
-const MAX_SYNC_IMAGE_SIZE = MAX_SYNC_REQUEST_IMAGE_BYTES;
-const MAX_SYNC_IMAGE_DIMENSION = 4096;
-const MAX_SYNC_IMAGE_PIXELS = 12_000_000;
+const MAX_SYNC_REQUEST_TOTAL_IMAGE_BYTES = 4.5 * 1024 * 1024;
 const MAX_BATCH_SIZE = 10;
 const activeSyncs = new Map<string, Promise<OfflineSyncSummary>>();
 
@@ -43,73 +44,12 @@ function publishSyncStatus(status: 'syncing' | 'succeeded' | 'failed'): void {
   );
 }
 
-function getImageFilename(image: Blob): string {
-  if (image.type === 'image/png') return 'offline-diagnosis.png';
-  if (image.type === 'image/webp') return 'offline-diagnosis.webp';
-  return 'offline-diagnosis.jpg';
-}
-
-async function compressImageForSync(image: Blob): Promise<Blob> {
-  if (image.size <= MAX_SYNC_IMAGE_SIZE) {
-    return image;
-  }
-
-  const bitmap = await createImageBitmap(image);
-
-  try {
-    let scale = Math.min(
-      1,
-      MAX_SYNC_IMAGE_DIMENSION / Math.max(bitmap.width, bitmap.height),
-      Math.sqrt(MAX_SYNC_IMAGE_PIXELS / (bitmap.width * bitmap.height)),
-    );
-
-    for (let attempt = 0; attempt < 6; attempt++) {
-      const canvas = document.createElement('canvas');
-
-      canvas.width = Math.max(1, Math.round(bitmap.width * scale));
-      canvas.height = Math.max(1, Math.round(bitmap.height * scale));
-
-      const context = canvas.getContext('2d');
-
-      if (!context) {
-        throw new Error(
-          'Could not prepare the image for synchronization.',
-        );
-      }
-
-      context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-
-      for (const quality of [0.9, 0.85, 0.8]) {
-        const compressed = await new Promise<Blob>((resolve, reject) => {
-          canvas.toBlob(
-            (blob) => {
-              if (blob) {
-                resolve(blob);
-              } else {
-                reject(new Error('Image compression failed.'));
-              }
-            },
-            'image/jpeg',
-            quality,
-          );
-        });
-
-        if (compressed.size <= MAX_SYNC_IMAGE_SIZE) {
-          return compressed;
-        }
-      }
-
-      const nextScale = scale * 0.85;
-      if (Math.max(bitmap.width, bitmap.height) * nextScale < 1280) break;
-      scale = nextScale;
-    }
-
-    throw new Error(
-      'Could not prepare the image for synchronization without reducing its quality too much. The original remains in your offline queue.',
-    );
-  } finally {
-    bitmap.close();
-  }
+async function compressImageForSync(
+  image: Blob,
+  filename: string,
+  mimeType: string,
+): Promise<File> {
+  return prepareDiagnosisImage(image, { filename, mimeType });
 }
 
 /**
@@ -162,12 +102,16 @@ async function performPendingDiagnosisSync(
       if (!navigator.onLine) break;
 
       const batch = records.slice(offset, offset + MAX_BATCH_SIZE);
-      const prepared: Array<{ record: (typeof batch)[number]; image: Blob }> = [];
+      const prepared: Array<{ record: (typeof batch)[number]; image: File }> = [];
       for (const record of batch) {
         try {
           prepared.push({
             record,
-            image: await compressImageForSync(record.image),
+            image: await compressImageForSync(
+              record.image,
+              record.file_name,
+              record.file_type,
+            ),
           });
         } catch (error) {
           const message = error instanceof Error ? error.message : String(error);
@@ -185,15 +129,15 @@ async function performPendingDiagnosisSync(
       let requestBatch: typeof prepared = [];
       let requestImageBytes = 0;
       for (const entry of prepared) {
-        if (entry.image.size > MAX_SYNC_REQUEST_IMAGE_BYTES) {
-          const message = 'The prepared image is larger than the synchronization request limit.';
+        if (entry.image.size > MAX_DIAGNOSIS_IMAGE_BYTES) {
+          const message = `The prepared image exceeds the ${MAX_DIAGNOSIS_IMAGE_BYTES.toLocaleString()}-byte diagnosis limit.`;
           await offlineDiagnosisStore.recordSyncFailure(entry.record.operation_id, message);
           continue;
         }
 
         if (
           requestBatch.length > 0 &&
-          requestImageBytes + entry.image.size > MAX_SYNC_REQUEST_IMAGE_BYTES
+          requestImageBytes + entry.image.size > MAX_SYNC_REQUEST_TOTAL_IMAGE_BYTES
         ) {
           requestBatches.push(requestBatch);
           requestBatch = [];
@@ -212,7 +156,7 @@ async function performPendingDiagnosisSync(
         const formData = new FormData();
         requestItems.forEach(({ record, image }) => {
           formData.append('operation_ids', record.operation_id);
-          formData.append('images', image, getImageFilename(image));
+          formData.append('images', image, image.name);
         });
         formData.append('operation_type', 'diagnosis');
         formData.append('language', recordLanguage);

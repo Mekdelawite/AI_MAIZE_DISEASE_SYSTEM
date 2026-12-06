@@ -28,6 +28,7 @@ import {
 } from '../services/offlineDiagnosisStore';
 import { formatDateTime } from '../utils/media';
 import { ApiError } from '../services/api';
+import { prepareDiagnosisImage } from '../services/imagePreparation';
 const MAX_FILE_SIZE = 5 * 1024 * 1024;
 
 const ALLOWED_TYPES = [
@@ -389,7 +390,7 @@ export default function DiagnosisPage() {
       return;
     }
 
-    const imageFile = selectedFile;
+    const originalImageFile = selectedFile;
     const operationId = createOfflineDiagnosisOperationId();
     activeOperationIdRef.current = operationId;
     const createdAt = new Date().toISOString();
@@ -406,7 +407,10 @@ export default function DiagnosisPage() {
     }, 8000);
 
     try {
-      await localDiagnosisService.validateImage(imageFile);
+      // Keep the selected original for previews; use one prepared File for
+      // validation, diagnosis, and any offline queue record.
+      const preparedImageFile = await prepareDiagnosisImage(originalImageFile);
+      await localDiagnosisService.validateImage(preparedImageFile);
       setImageValidationStatus('valid');
 
       if (navigator.onLine && (await diagnosisService.isBackendAvailable())) {
@@ -414,7 +418,7 @@ export default function DiagnosisPage() {
 
         try {
           const result = await diagnosisService.runCompleteDiagnosis({
-            image: imageFile,
+            image: preparedImageFile,
             language: diagnosisLanguage,
             explain,
             operationId,
@@ -425,7 +429,7 @@ export default function DiagnosisPage() {
           navigate('/farmer/diagnose/result', {
             state: {
               result,
-              uploadedImage: imageFile,
+              uploadedImage: originalImageFile,
               requestLanguage: diagnosisLanguage,
               requestedExplain: explain,
               diagnosisMode: 'online',
@@ -445,7 +449,7 @@ export default function DiagnosisPage() {
 
       setDiagnosisStatus('offline');
       setLocalAnalyzing(true);
-      const result = await localDiagnosisService.predict(imageFile, user.id, {
+      const result = await localDiagnosisService.predict(preparedImageFile, user.id, {
         queueForSync: true,
         operationId,
         language: diagnosisLanguage,
