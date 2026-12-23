@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import os
 from pathlib import Path
+from urllib.parse import urlparse
 
 from dotenv import load_dotenv
 from sqlalchemy.engine import make_url
@@ -71,7 +72,14 @@ class Config:
         # -----------------------------------------------------
     # JWT Authentication
     # -----------------------------------------------------
-
+    # Extension Agent activation page (frontend URL)
+    ACTIVATION_FRONTEND_URL = (
+        os.getenv(
+            "ACTIVATION_FRONTEND_URL",
+            os.getenv("FRONTEND_BASE_URL", "http://localhost:4173"),
+        ).strip().rstrip("/")
+        or os.getenv("FRONTEND_BASE_URL", "http://localhost:4173").rstrip("/")
+    )
     JWT_SECRET_KEY = os.getenv(
         "JWT_SECRET_KEY",
         "dev-change-this-jwt-secret-key",
@@ -80,6 +88,7 @@ class Config:
     JWT_ACCESS_TOKEN_EXPIRES = int(
         os.getenv(
             "JWT_ACCESS_TOKEN_EXPIRES",
+            "3600",
         )
     )
         # -----------------------------------------------------
@@ -180,6 +189,33 @@ class Config:
         "AFRICASTALKING_ENVIRONMENT",
         "sandbox",
     )
+    FRONTEND_BASE_URL = os.getenv("FRONTEND_BASE_URL", "http://localhost:4173").rstrip("/")
+    SMART_NOTIFICATIONS_ENABLED = os.getenv("SMART_NOTIFICATIONS_ENABLED", "true").lower() in {"1", "true", "yes"}
+    # Urgent outbreak alerts may bypass quiet hours, but never category or SMS consent.
+    CRITICAL_ALERTS_BYPASS_QUIET_HOURS = os.getenv("CRITICAL_ALERTS_BYPASS_QUIET_HOURS", "true").lower() in {"1", "true", "yes"}
+    WEB_PUSH_VAPID_PUBLIC_KEY = os.getenv("WEB_PUSH_VAPID_PUBLIC_KEY", "")
+    WEB_PUSH_VAPID_PRIVATE_KEY = os.getenv("WEB_PUSH_VAPID_PRIVATE_KEY", "")
+    WEB_PUSH_VAPID_SUBJECT = os.getenv("WEB_PUSH_VAPID_SUBJECT", "")
+    EMAIL_SMTP_HOST = os.getenv("EMAIL_SMTP_HOST", "")
+    EMAIL_SMTP_PORT = int(os.getenv("EMAIL_SMTP_PORT", "587"))
+    EMAIL_SMTP_USERNAME = os.getenv("EMAIL_SMTP_USERNAME", "")
+    EMAIL_SMTP_PASSWORD = os.getenv("EMAIL_SMTP_PASSWORD", "")
+    EMAIL_SENDER = os.getenv("EMAIL_SENDER", "")
+    EMAIL_SMTP_USE_TLS = os.getenv("EMAIL_SMTP_USE_TLS", "true").lower() in {"1", "true", "yes"}
+    EMAIL_SMTP_TIMEOUT_SECONDS = int(os.getenv("EMAIL_SMTP_TIMEOUT_SECONDS", "15"))
+        # Email provider configuration
+    EMAIL_PROVIDER = os.getenv("EMAIL_PROVIDER", "smtp").lower()
+    RESEND_API_KEY = os.getenv("RESEND_API_KEY", "")
+    RESEND_API_URL = os.getenv(
+        "RESEND_API_URL",
+        "https://api.resend.com/emails",
+    )
+    EMAIL_API_TIMEOUT_SECONDS = int(
+        os.getenv("EMAIL_API_TIMEOUT_SECONDS", "15")
+    )
+    # Google Apps Script email gateway
+    GOOGLE_APPS_SCRIPT_URL = os.getenv("GOOGLE_APPS_SCRIPT_URL", "")
+    GOOGLE_APPS_SCRIPT_SECRET = os.getenv("GOOGLE_APPS_SCRIPT_SECRET", "")
     # -----------------------------------------------------
     # Upload configuration
     # -----------------------------------------------------
@@ -276,6 +312,19 @@ class ProductionConfig(Config):
     """
 
     DEBUG = False
+
+    @staticmethod
+    def validate_activation_frontend_url(url: str) -> None:
+        parsed = urlparse(url)
+        if (
+            parsed.scheme != "https"
+            or not parsed.hostname
+            or parsed.hostname.lower() in {"localhost", "127.0.0.1", "::1"}
+        ):
+            raise RuntimeError(
+                "Production requires ACTIVATION_FRONTEND_URL or FRONTEND_BASE_URL "
+                "to be the deployed HTTPS frontend URL."
+            )
 
 
 # =========================================================

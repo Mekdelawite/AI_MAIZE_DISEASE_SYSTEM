@@ -10,6 +10,7 @@ import {
 } from '../components/common/FeedbackStates';
 import { AppShell } from '../components/layout/AppShell';
 import { useApp } from '../context/AppContext';
+import { useAuth } from '../context/AuthContext';
 import { apiDownloadBlob } from '../services/api';
 import { diagnosisService } from '../services/diagnosisService';
 import {
@@ -89,6 +90,8 @@ const HistoryImage: React.FC<{
 
 export const DiagnosisHistoryPage: React.FC = () => {
   const { t, notify } = useApp();
+  const { user } = useAuth();
+  const userId = user?.id;
   const navigate = useNavigate();
 
   const [items, setItems] = useState<HistoryRow[]>([]);
@@ -98,7 +101,6 @@ export const DiagnosisHistoryPage: React.FC = () => {
   const [deleteTargetId, setDeleteTargetId] =
     useState<string | number | null>(null);
   const [deleting, setDeleting] = useState(false);
-
   const loadHistory = useCallback(async () => {
     setLoading(true);
     setError(null);
@@ -131,8 +133,9 @@ export const DiagnosisHistoryPage: React.FC = () => {
     let localRows: HistoryRow[] = [];
 
     try {
-      const localRecords: OfflineDiagnosisRecord[] =
-        await offlineDiagnosisStore.getAll();
+      const localRecords: OfflineDiagnosisRecord[] = userId === undefined
+        ? []
+        : await offlineDiagnosisStore.getAll(userId);
 
       localRows = localRecords.map((record) => ({
         key: `local-${record.operation_id}`,
@@ -183,7 +186,7 @@ export const DiagnosisHistoryPage: React.FC = () => {
     }
 
     setLoading(false);
-  }, []);
+  }, [userId]);
 
   useEffect(() => {
     void loadHistory();
@@ -275,9 +278,89 @@ export const DiagnosisHistoryPage: React.FC = () => {
           onAction={() => navigate('/farmer/diagnose')}
         />
       ) : (
-        <div className="rounded-xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-[#121A16] overflow-hidden">
+        <>
+        <div className="space-y-3 xl:hidden">
+          {items.map((item, index) => (
+            <article
+              key={item.key}
+              className="farmer-card min-w-0 p-4 sm:p-5"
+            >
+              <div className="flex min-w-0 items-start justify-between gap-3">
+                <div className="flex min-w-0 items-start gap-3">
+                  <HistoryImage imageUrl={item.imageUrl} localImage={item.localImage} />
+                  <div className="min-w-0">
+                    <p className="break-words font-semibold text-stone-900 dark:text-stone-100">
+                      {item.disease}
+                    </p>
+                    <p className="mt-1 break-all font-mono text-xs text-stone-500 dark:text-stone-400">
+                      {item.pending ? `Local ${index + 1}` : `#${item.recordId}`}
+                    </p>
+                  </div>
+                </div>
+                {item.pending ? (
+                  <span className="shrink-0 rounded-full bg-amber-100 px-2 py-1 text-[11px] font-medium text-amber-800 dark:bg-amber-900/40 dark:text-amber-300">
+                    Pending sync
+                  </span>
+                ) : (
+                  <span className="shrink-0 rounded-full bg-emerald-50 px-2 py-1 text-[11px] font-medium text-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300">
+                    Available
+                  </span>
+                )}
+              </div>
+              <dl className="mt-3 grid grid-cols-2 gap-x-3 gap-y-2 text-xs">
+                <div className="min-w-0">
+                  <dt className="text-stone-500 dark:text-stone-400">Confidence</dt>
+                  <dd className="mt-0.5 font-mono font-medium text-emerald-800 dark:text-emerald-400">
+                    {formatConfidence(item.confidence)}
+                  </dd>
+                </div>
+                <div className="min-w-0">
+                  <dt className="text-stone-500 dark:text-stone-400">Date</dt>
+                  <dd className="mt-0.5 break-words text-stone-700 dark:text-stone-300">
+                    {formatDateTime(item.createdAt)}
+                  </dd>
+                </div>
+                <div className="col-span-2 min-w-0">
+                  <dt className="text-stone-500 dark:text-stone-400">Model</dt>
+                  <dd className="mt-0.5 break-words text-stone-700 dark:text-stone-300">
+                    {item.modelName}
+                  </dd>
+                </div>
+              </dl>
+              {(item.serverItem || item.pending) && (
+                <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-stone-100 pt-3 dark:border-stone-800">
+                  {item.serverItem && (
+                    <>
+                      <Link
+                        to={`/farmer/history/${encodeURIComponent(String(item.recordId))}`}
+                        className="inline-flex min-h-11 items-center rounded-lg px-3 text-xs font-semibold text-emerald-800 hover:bg-emerald-50 dark:text-emerald-400 dark:hover:bg-emerald-950/40"
+                      >
+                        {t('viewDetails')}
+                      </Link>
+                      <button
+                        type="button"
+                        onClick={() => setDeleteTargetId(item.recordId)}
+                        className="inline-flex min-h-11 items-center gap-2 rounded-lg px-3 text-xs font-medium text-stone-600 hover:bg-red-50 hover:text-red-700 dark:text-stone-300 dark:hover:bg-red-950/30 dark:hover:text-red-400"
+                        aria-label={`Delete diagnosis record ${item.recordId}`}
+                      >
+                        <Trash2 className="h-4 w-4" />
+                        {t('delete')}
+                      </button>
+                    </>
+                  )}
+                  {item.pending && (
+                    <span className="px-3 text-xs text-stone-500 dark:text-stone-400">
+                      Saved on device
+                    </span>
+                  )}
+                </div>
+              )}
+            </article>
+          ))}
+        </div>
+        <div className="farmer-card hidden overflow-hidden xl:block">
           <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse">
+            <table className="w-full min-w-[1050px] text-left border-collapse">
               <thead>
                 <tr className="border-b border-stone-200 dark:border-stone-800 text-xs font-semibold text-stone-500 dark:text-stone-400 bg-stone-50/60 dark:bg-stone-900/40">
                   <th className="py-3 px-4">Leaf</th>
@@ -295,18 +378,36 @@ export const DiagnosisHistoryPage: React.FC = () => {
                 {items.map((item, index) => (
                   <tr
                     key={item.key}
+                    role={item.serverItem ? 'link' : undefined}
                     tabIndex={item.serverItem ? 0 : -1}
-                    aria-label={item.serverItem ? `Open diagnosis record ${item.recordId}` : undefined}
-                    onClick={
+                    aria-label={
                       item.serverItem
-                        ? () => navigate(`/farmer/history/${encodeURIComponent(String(item.recordId))}`)
+                        ? `Open diagnosis record ${item.recordId}`
                         : undefined
                     }
+                    onClick={(event) => {
+                      if (
+                        item.serverItem &&
+                        !(event.target as HTMLElement).closest('a, button')
+                      ) {
+                        navigate(
+                          `/farmer/history/${encodeURIComponent(String(item.recordId))}`
+                        );
+                      }
+                    }}
                     onKeyDown={(event) => {
-                      if (!item.serverItem || event.target !== event.currentTarget) return;
+                      if (
+                        !item.serverItem ||
+                        event.target !== event.currentTarget
+                      ) {
+                        return;
+                      }
+
                       if (event.key === 'Enter' || event.key === ' ') {
                         event.preventDefault();
-                        navigate(`/farmer/history/${encodeURIComponent(String(item.recordId))}`);
+                        navigate(
+                          `/farmer/history/${encodeURIComponent(String(item.recordId))}`
+                        );
                       }
                     }}
                     className={`hover:bg-stone-50/80 dark:hover:bg-stone-800/40 transition-colors ${
@@ -393,6 +494,7 @@ export const DiagnosisHistoryPage: React.FC = () => {
             </table>
           </div>
         </div>
+        </>
       )}
 
       <ConfirmDialog

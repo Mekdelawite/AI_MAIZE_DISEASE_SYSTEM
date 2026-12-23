@@ -27,7 +27,7 @@ from __future__ import annotations
 from functools import wraps
 from typing import Any, Callable
 
-from flask import Blueprint, jsonify, request
+from flask import Blueprint, current_app, jsonify, request
 from flask_jwt_extended import (
     create_access_token,
     get_jwt,
@@ -63,6 +63,7 @@ from backend.app.services.registration_otp_service import (
     RegistrationOTPCooldownError,
     RegistrationOTPDeliveryError,
 )
+from backend.app.services.sms_service import SMSService
 
 
 
@@ -251,6 +252,43 @@ def register():
             400,
         )
 
+    # The account has already been committed by complete_registration.
+    # A confirmation SMS failure must not turn a successful registration
+    # into an API error or imply that the account was rolled back.
+    language = user.preferred_language if user.preferred_language in {"en", "am"} else "en"
+    confirmation_message = (
+        "የMaizeCare መለያዎ በተሳካ ሁኔታ ተፈጥሯል። እንኳን ደህና መጡ! አሁን ወደ መለያዎ ገብተው የበቆሎ በሽታ ምርመራና የገበሬ ምክር አገልግሎቶችን መጠቀም ይችላሉ።"
+        if language == "am"
+        else "Your MaizeCare account has been created successfully. Welcome! You can now sign in to use maize disease diagnosis and farmer advisory services."
+    )
+    sms_confirmation: dict[str, Any] = {
+        "status": "failed",
+        "sms_record_id": None,
+    }
+    try:
+        sms_result = SMSService.send_sms(
+            user.phone_number,
+            confirmation_message,
+            recipient_type="farmer",
+            notification_type="registration_confirmation",
+            language=language,
+            user_id=user.id,
+        )
+        sms_confirmation = {
+            "status": sms_result.get("status", "failed"),
+            "sms_record_id": sms_result.get("sms_record_id"),
+        }
+        if not sms_result.get("success"):
+            current_app.logger.warning(
+                "Account %s was created, but its confirmation SMS was not accepted.",
+                user.id,
+            )
+    except Exception:
+        current_app.logger.exception(
+            "Account %s was created, but sending its confirmation SMS raised an error.",
+            user.id,
+        )
+
     # Use the same JWT identity and claims as the login endpoint.
     access_token = create_access_token(
         identity=str(user.id),
@@ -264,6 +302,7 @@ def register():
     return success_response(
         {
             "message": "Registration successful.",
+            "sms_confirmation": sms_confirmation,
             "access_token": access_token,
             "token_type": "Bearer",
             "user": AuthService.user_to_dict(user),
@@ -323,6 +362,13 @@ def request_registration_otp():
             "REGISTRATION_OTP_DELIVERY_FAILED",
             "Unable to deliver the registration code. Please try again later.",
             503,
+        )
+
+    except UserAlreadyExistsError as exc:
+        return error_response(
+            "USER_ALREADY_EXISTS",
+            str(exc),
+            409,
         )
 
     except RegistrationOTPValidationError as exc:
@@ -639,6 +685,96 @@ def auth_health():
             ),
         }
     )
+
+
+@auth_bp.post("/extension-agent/activation/verify")
+def verify_extension_agent_activation():
+    """Verify an admin-issued activation code before allowing password setup."""
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return error_response(
+            "INVALID_REQUEST",
+            "Request body must contain valid JSON.",
+            400,
+        )
+
+    contact = data.get("contact")
+    code = data.get("code")
+    if not contact or not code:
+        return error_response(
+            "VALIDATION_ERROR",
+            "The registered email or phone number and activation code are required.",
+            400,
+        )
+
+    try:
+        result = RegistrationOTPService.verify_extension_agent_activation_code(
+            contact=contact,
+            code=code,
+        )
+        return success_response(result)
+    except RegistrationOTPValidationError as exc:
+        return error_response(
+            "EXTENSION_AGENT_ACTIVATION_FAILED",
+            str(exc),
+            400,
+        )
+    except RegistrationOTPError:
+        current_app.logger.exception(
+            "Could not verify an extension-agent activation code."
+        )
+        return error_response(
+            "EXTENSION_AGENT_ACTIVATION_ERROR",
+            "Unable to verify the activation code.",
+            500,
+        )
+
+
+@auth_bp.post("/extension-agent/activation/complete")
+def complete_extension_agent_activation():
+    """Set an extension agent's password and activate the verified account."""
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return error_response(
+            "INVALID_REQUEST",
+            "Request body must contain valid JSON.",
+            400,
+        )
+
+    activation_token = data.get("activation_token")
+    password = data.get("password")
+    if not activation_token or not password:
+        return error_response(
+            "VALIDATION_ERROR",
+            "A verified activation session and password are required.",
+            400,
+        )
+
+    try:
+        RegistrationOTPService.complete_extension_agent_activation(
+            activation_token=activation_token,
+            password=password,
+        )
+        return success_response(
+            {"message": "Account activated. You can now sign in."}
+        )
+    except (RegistrationOTPError, AuthServiceError) as exc:
+        return error_response(
+            "EXTENSION_AGENT_ACTIVATION_FAILED",
+            str(exc),
+            400,
+        )
+    except Exception:
+        current_app.logger.error(
+            "Could not complete extension-agent activation."
+        )
+        return error_response(
+            "EXTENSION_AGENT_ACTIVATION_ERROR",
+            "Unable to activate the extension-agent account.",
+            500,
+        )
+
+
 @auth_bp.post("/password-reset/request")
 def request_password_reset():
     """

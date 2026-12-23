@@ -17,6 +17,7 @@ import { UserRecord, UserRole } from '../types/api';
 import { useApp } from './AppContext';
 
 interface AuthContextValue {
+  hasExplicitlyLoggedOut: boolean;
   user: UserRecord | null;
   token: string | null;
   loading: boolean;
@@ -28,6 +29,7 @@ interface AuthContextValue {
   canLoginOffline: boolean;
   loginOffline: () => UserRecord;
   login: (payload: LoginPayload) => Promise<UserRecord>;
+  establishSession: (token: string, user: UserRecord) => Promise<UserRecord>;
   logout: () => void;
   refreshUser: () => Promise<UserRecord | null>;
 }
@@ -36,6 +38,28 @@ const AuthContext = createContext<AuthContextValue | undefined>(undefined);
 
 const PREVIEW_ROLE_KEY = 'maizecare_route_preview_role';
 const OFFLINE_USER_KEY = 'maize_offline_user';
+
+const EXPLICIT_LOGOUT_KEY = 'maizecare_explicit_logout';
+
+function getExplicitLogout(): boolean {
+  try {
+    return localStorage.getItem(EXPLICIT_LOGOUT_KEY) === 'true';
+  } catch {
+    return false;
+  }
+}
+
+function setExplicitLogout(value: boolean): void {
+  try {
+    if (value) {
+      localStorage.setItem(EXPLICIT_LOGOUT_KEY, 'true');
+    } else {
+      localStorage.removeItem(EXPLICIT_LOGOUT_KEY);
+    }
+  } catch {
+    // Browser storage may be unavailable.
+  }
+}
 
 /**
  * Store the last server-verified profile for offline app restoration.
@@ -103,7 +127,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
 
   const [sessionError, setSessionError] = useState<string | null>(null);
   const [offlineMode, setOfflineMode] = useState(false);
-
+  const [hasExplicitlyLoggedOut, setHasExplicitlyLoggedOut] =
+    useState<boolean>(() => getExplicitLogout());
   const [routePreviewRole, setRoutePreviewRoleState] =
     useState<UserRole | null>(() => {
       try {
@@ -152,7 +177,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
     setSessionError(null);
     setLoading(false);
     setRoutePreviewRole(null);
-
+    setExplicitLogout(true);
+    setHasExplicitlyLoggedOut(true);
     // Intentionally preserve OFFLINE_USER_KEY.
   }, [setRoutePreviewRole]);
 
@@ -166,7 +192,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
       setUser(null);
       setOfflineMode(false);
       setLoading(false);
-      saveOfflineUser(null);
 
       const message =
         'Your session has expired or is unauthorized. Please sign in again.';
@@ -223,13 +248,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
           message?: string;
         };
 
-        if (error?.status === 401 || error?.status === 403) {
-          // The server explicitly rejected this session.
+        if ([401, 403, 404, 422].includes(error?.status ?? 0)) {
+          // The server rejected this token or its account identity.
           setStoredToken(null);
           setToken(null);
           setUser(null);
           setOfflineMode(false);
-          saveOfflineUser(null);
 
           setSessionError(
             'Your session is no longer valid. Please sign in again.'
@@ -313,7 +337,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
     setUser(cachedUser);
     setOfflineMode(true);
     setLoading(false);
-
+    setExplicitLogout(false);
+    setHasExplicitlyLoggedOut(false);
     setSessionError(
       'Offline mode: server authentication and online features are unavailable.'
     );
@@ -333,12 +358,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
   /**
    * Online login using the existing backend authentication contract.
    */
-  const login = useCallback(
-    async (payload: LoginPayload): Promise<UserRecord> => {
-      const {
-        token: newToken,
-        user: loggedInUser,
-      } = await authService.login(payload);
+  const establishSession = useCallback(
+    async (newToken: string, loggedInUser: UserRecord | null): Promise<UserRecord> => {
+      if (!newToken) {
+        throw new Error('Authentication response did not include a valid JWT token.');
+      }
 
       // Remove the previous account's cached profile before replacing it.
       saveOfflineUser(null);
@@ -349,7 +373,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
       setSessionError(null);
       setLoading(false);
       setRoutePreviewRole(null);
-
       // Fetch the full user profile if login returned incomplete data.
       if (!loggedInUser || !loggedInUser.role) {
         try {
@@ -357,6 +380,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
 
           setUser(me);
           saveOfflineUser(me);
+          setExplicitLogout(false);
+          setHasExplicitlyLoggedOut(false);
 
           if (
             me.preferred_language === 'am' ||
@@ -381,6 +406,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
 
       setUser(loggedInUser);
       saveOfflineUser(loggedInUser);
+      setExplicitLogout(false);
+      setHasExplicitlyLoggedOut(false);
 
       if (
         loggedInUser.preferred_language === 'am' ||
@@ -392,6 +419,17 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
       return loggedInUser;
     },
     [setLanguage, setRoutePreviewRole]
+  );
+
+  /** Online login using the existing backend authentication contract. */
+  const login = useCallback(
+    async (payload: LoginPayload): Promise<UserRecord> => {
+      const { token: newToken, user: loggedInUser } =
+        await authService.login(payload);
+
+      return establishSession(newToken, loggedInUser);
+    },
+    [establishSession]
   );
 
   const effectiveRole: UserRole | null =
@@ -417,8 +455,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
         canLoginOffline,
         loginOffline,
         login,
+        establishSession,
         logout,
         refreshUser,
+        hasExplicitlyLoggedOut,
       }}
     >
       {children}

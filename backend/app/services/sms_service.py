@@ -194,6 +194,8 @@ class SMSService:
         woreda: str | None = None,
         kebele: str | None = None,
         outbreak_alert_id: int | None = None,
+        dedupe_key: str | None = None,
+        redact_message: bool = False,
     ) -> dict[str, Any]:
         """
         Send an SMS and record the result in PostgreSQL.
@@ -207,26 +209,39 @@ class SMSService:
         if not message or not message.strip():
             raise ValueError("SMS message cannot be empty.")
 
+        existing = SMSRecord.query.filter_by(user_id=user_id, dedupe_key=dedupe_key).first() if user_id is not None and dedupe_key else None
+        if existing is not None and existing.status != "deferred":
+            return {"success": existing.status in {"sent", "submitted"}, "status": existing.status, "duplicate": True, "sms_record_id": existing.id}
+
         # -------------------------------------------------
         # Create database record
         # -------------------------------------------------
 
-        sms_record = SMSRecord(
+        sms_record = existing or SMSRecord(
             recipient_phone=phone,
             recipient_type=recipient_type,
-            message=message,
+            message=(
+                "Sensitive verification message redacted"
+                if redact_message
+                else message
+            ),
             language=language,
             notification_type=notification_type,
             provider="africas_talking",
             status="pending",
             user_id=user_id,
             outbreak_alert_id=outbreak_alert_id,
+            dedupe_key=dedupe_key,
             region=region,
             woreda=woreda,
             kebele=kebele,
         )
 
-        db.session.add(sms_record)
+        if existing is None:
+            db.session.add(sms_record)
+        else:
+            sms_record.status = "pending"
+            sms_record.error_message = None
         db.session.commit()
 
         # -------------------------------------------------
@@ -376,9 +391,13 @@ class SMSService:
                 "provider_status_code": status_code,
                 "provider_message_id": provider_message_id,
                 "phone": phone,
-                "message": message,
+                "message": (
+                    "Sensitive verification message redacted"
+                    if redact_message
+                    else message
+                ),
                 "http_status": response_status,
-                "raw_response": parsed_response,
+                "raw_response": None if redact_message else parsed_response,
                 "sms_record_id": sms_record.id,
                 "outbreak_alert_id": outbreak_alert_id,
             }
@@ -392,7 +411,11 @@ class SMSService:
 
             try:
                 sms_record.status = "failed"
-                sms_record.error_message = str(exc)
+                sms_record.error_message = (
+                    "Sensitive verification message delivery failed."
+                    if redact_message
+                    else str(exc)
+                )
                 sms_record.updated_at = datetime.now(
                     timezone.utc
                 )
@@ -405,16 +428,25 @@ class SMSService:
                     "Could not save the SMS failure record."
                 )
 
-            current_app.logger.exception(
-                "Africa's Talking SMS request failed."
-            )
+            if redact_message:
+                current_app.logger.error(
+                    "SMS delivery failed for a redacted verification message."
+                )
+            else:
+                current_app.logger.exception(
+                    "Africa's Talking SMS request failed."
+                )
 
             return {
                 "success": False,
                 "status": "failed",
                 "provider": "africas_talking",
                 "phone": phone,
-                "error": str(exc),
+                "error": (
+                    "Sensitive verification message delivery failed."
+                    if redact_message
+                    else str(exc)
+                ),
                 "sms_record_id": sms_record.id,
                 "outbreak_alert_id": outbreak_alert_id,
             }
@@ -507,6 +539,7 @@ class SMSService:
         kebele: str | None = None,
         outbreak_alert_id: int | None = None,
         message: str | None = None,
+        dedupe_key: str | None = None,
     ) -> dict[str, Any]:
         """Send a disease outbreak alert."""
 
@@ -538,4 +571,25 @@ class SMSService:
             region=region,
             woreda=woreda,
             kebele=kebele,
+            dedupe_key=dedupe_key,
         )
+
+    @classmethod
+    def defer_sms(cls, recipient_phone: str, message: str, *, user_id: int, dedupe_key: str,
+                  notification_type: str, language: str, region: str | None = None,
+                  woreda: str | None = None, kebele: str | None = None,
+                  outbreak_alert_id: int | None = None) -> SMSRecord:
+        """Persist an urgent SMS for after quiet hours, without contacting the provider."""
+        existing = SMSRecord.query.filter_by(user_id=user_id, dedupe_key=dedupe_key).first()
+        if existing is not None:
+            return existing
+        record = SMSRecord(
+            recipient_phone=cls._normalize_phone(recipient_phone), recipient_type="farmer",
+            message=message, language=language, notification_type=notification_type,
+            provider="africas_talking", status="deferred", user_id=user_id,
+            outbreak_alert_id=outbreak_alert_id, dedupe_key=dedupe_key,
+            region=region, woreda=woreda, kebele=kebele,
+        )
+        db.session.add(record)
+        db.session.commit()
+        return record

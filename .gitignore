@@ -29,7 +29,6 @@ coverage/
 
 # Datasets, uploads, logs, and generated reports
 ml_model/dataset/
-ml_model/models/*.h5
 ml_model/explainability/outputs/
 reports/
 uploads/
@@ -67,3 +66,19 @@ Thumbs.db
 /python_tls_check.py
 /sms_tls_check.py
 /project_structure.txt
+
+
+# Maize validity classifier training data and downloaded datasets
+/ml_model/validity_classifier/dataset/
+/ml_model/validity_classifier/split/
+/ml_model/validity_classifier/split_dataset_incomplete/
+/ml_model/validity_classifier/PlantDoc-Dataset-master/
+/ml_model/validity_classifier/PlantDoc.zip
+
+# Private application letters and personal photos
+/database/
+# Local project backups
+/backups/
+
+# Keep only the active disease model in Git
+ml_model/models/final_model.h5
