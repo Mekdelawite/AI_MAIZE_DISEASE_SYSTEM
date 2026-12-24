@@ -69,6 +69,11 @@ export const locationService = {
         method: 'GET',
         params: { level, parent_id: parentId },
         skipAuth: true,
+      }).then((items) => {
+        if (!Array.isArray(items) || items.some((item) => !item || typeof item.id !== 'string' || typeof item.name_en !== 'string')) {
+          throw new Error('The geography service returned an unexpected response.');
+        }
+        return items;
       }).catch((error: unknown) => {
         geographyRequests.delete(key);
         throw error;
@@ -76,6 +81,9 @@ export const locationService = {
       geographyRequests.set(key, request);
     }
     return request;
+  },
+  clearCache() {
+    geographyRequests.clear();
   },
   toOptions(items: AdminDivision[], language: 'en' | 'am', transliterate = false): GeographyOption[] {
     return items.map((item) => {
