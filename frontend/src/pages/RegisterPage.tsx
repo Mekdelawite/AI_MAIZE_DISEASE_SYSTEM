@@ -14,31 +14,7 @@ import { PublicLayout } from '../components/layout/PublicLayout';
 import { useApp } from '../context/AppContext';
 import { useAuth } from '../context/AuthContext';
 import { authService } from '../services/authService';
-import { locationService, type WoredaOption } from '../services/locationService';
-
-const ETHIOPIAN_REGIONS = [
-  'Oromia',
-  'Amhara',
-  'Central Ethiopia',
-  'South Ethiopia',
-  'Sidama',
-  'South West Ethiopia',
-  'Tigray',
-  'Benishangul-Gumuz',
-  'Gambela',
-  'Somali',
-  'Afar',
-  'Harari',
-  'Dire Dawa',
-  'Addis Ababa',
-];
-
-const REGION_NAMES_AM: Record<string, string> = {
-  Oromia: 'ኦሮሚያ', Amhara: 'አማራ', 'Central Ethiopia': 'መካከለኛ ኢትዮጵያ',
-  'South Ethiopia': 'ደቡብ ኢትዮጵያ', Sidama: 'ሲዳማ', 'South West Ethiopia': 'ደቡብ ምዕራብ ኢትዮጵያ',
-  Tigray: 'ትግራይ', 'Benishangul-Gumuz': 'ቤንሻንጉል ጉሙዝ', Gambela: 'ጋምቤላ',
-  Somali: 'ሶማሌ', Afar: 'አፋር', Harari: 'ሐረሪ', 'Dire Dawa': 'ድሬዳዋ', 'Addis Ababa': 'አዲስ አበባ',
-};
+import { GeographySelectors, type GeographySelection, type GeographySelectionDetails } from '../components/common/GeographySelectors';
 
 const OTP_LENGTH = 6;
 
@@ -52,44 +28,14 @@ export const RegisterPage: React.FC = () => {
   const [phoneNumber, setPhoneNumber] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
-  const [region, setRegion] = useState('Oromia');
-  const [woreda, setWoreda] = useState('');
-  const [woredaOptions, setWoredaOptions] = useState<WoredaOption[]>([]);
-  const [woredaLoading, setWoredaLoading] = useState(false);
-  const [woredaError, setWoredaError] = useState('');
-  const [woredaReload, setWoredaReload] = useState(0);
-  const woredaRequestRef = useRef(0);
-  const [kebele, setKebele] = useState('');
+  const [registrationGeography, setRegistrationGeography] = useState<GeographySelection>({ region_id: '', zone_id: '', woreda_id: '', kebele_id: '' });
+  const [registrationDetails, setRegistrationDetails] = useState<GeographySelectionDetails>({ ...registrationGeography, region: '', zone: '', woreda: '', kebele: '' });
+  const [kebeleName, setKebeleName] = useState('');
   const [preferredLanguage, setPreferredLanguage] =
     useState<'en' | 'am'>(language);
   const [latitude, setLatitude] = useState('');
   const [longitude, setLongitude] = useState('');
   const [smsOptIn, setSmsOptIn] = useState(true);
-
-  const loadWoredaOptions = async (selectedRegion: string, preserveSelection = false) => {
-    const requestId = ++woredaRequestRef.current;
-    if (!preserveSelection) setWoreda('');
-    setWoredaOptions([]);
-    setWoredaError('');
-    setWoredaLoading(true);
-    try {
-      const options = await locationService.getWoredasForRegion(selectedRegion, preferredLanguage);
-      if (requestId === woredaRequestRef.current) setWoredaOptions(options);
-    } catch (err: any) {
-      if (requestId === woredaRequestRef.current) setWoredaError(err?.message || 'Could not load Woredas for this region.');
-    } finally {
-      if (requestId === woredaRequestRef.current) setWoredaLoading(false);
-    }
-  };
-
-  useEffect(() => {
-    if (region) void loadWoredaOptions(region, true);
-  }, [preferredLanguage]);
-
-  useEffect(() => {
-    void loadWoredaOptions(region);
-    return () => { woredaRequestRef.current += 1; };
-  }, [woredaReload]);
 
   // OTP flow
   const [showVerificationScreen, setShowVerificationScreen] =
@@ -168,8 +114,8 @@ export const RegisterPage: React.FC = () => {
       return false;
     }
 
-    if (!region.trim() || !woreda.trim()) {
-      setErrorMessage('Region and Woreda are required.');
+    if (!registrationDetails.region || !registrationDetails.woreda || !registrationGeography.woreda_id || (registrationGeography.kebele_id === '__manual__' && kebeleName.trim().length < 2) || (!registrationGeography.kebele_id)) {
+      setErrorMessage('Select a verified Kebele or choose “My Kebele is not listed” and enter its name.');
       return false;
     }
 
@@ -297,9 +243,11 @@ export const RegisterPage: React.FC = () => {
         full_name: fullName.trim(),
         phone_number: verifiedPhone,
         password,
-        region: region.trim(),
-        woreda: woreda.trim(),
-        kebele: kebele.trim() || undefined,
+        region: registrationDetails.region,
+        woreda: registrationDetails.woreda,
+        woreda_id: registrationDetails.woreda_id,
+        kebele: registrationGeography.kebele_id === '__manual__' ? kebeleName.trim() : registrationDetails.kebele,
+        kebele_id: registrationGeography.kebele_id !== '__manual__' ? registrationGeography.kebele_id : undefined,
         preferred_language: preferredLanguage,
         latitude: parsedLat,
         longitude: parsedLng,
@@ -619,79 +567,39 @@ export const RegisterPage: React.FC = () => {
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                <div>
-                  <label
-                    htmlFor="reg-region"
-                    className="block text-xs font-medium text-stone-700 dark:text-stone-300 mb-1.5"
-                  >
-                    {t('regionLabel')} *
-                  </label>
-
-                  <select
-                    id="reg-region"
-                    value={region}
-                    onChange={(e) => {
-                      const selectedRegion = e.target.value;
-                      setRegion(selectedRegion);
-                      void loadWoredaOptions(selectedRegion);
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <GeographySelectors
+                    value={registrationGeography}
+                    onChange={(selection) => {
+                      if (selection.woreda_id !== registrationGeography.woreda_id) setKebeleName('');
+                      setRegistrationGeography(selection);
                     }}
-                    disabled={otpLoading || loading}
-                    className="w-full px-3 py-2 text-sm rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-900"
-                  >
-                    {ETHIOPIAN_REGIONS.map((r) => (
-                      <option key={r} value={r}>
-                        {preferredLanguage === 'am' ? REGION_NAMES_AM[r] || r : r}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                <div>
-                  <label
-                    htmlFor="reg-woreda"
-                    className="block text-xs font-medium text-stone-700 dark:text-stone-300 mb-1.5"
-                  >
-                    {t('woredaLabel')} *
-                  </label>
-
-                  <select
-                    id="reg-woreda"
                     required
-                    value={woreda}
-                    onChange={(e) => setWoreda(e.target.value)}
-                    disabled={otpLoading || loading || woredaLoading || woredaOptions.length === 0}
-                    className="w-full px-3 py-2 text-sm rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-900"
-                  >
-                    <option value="">{woredaLoading ? (preferredLanguage === 'am' ? `${REGION_NAMES_AM[region] || region} ወረዳዎች በመጫን ላይ…` : `Loading ${region} Woredas…`) : (preferredLanguage === 'am' ? `${REGION_NAMES_AM[region] || region} ውስጥ ወረዳ ይምረጡ` : `Select a Woreda in ${region}`)}</option>
-                    {woredaOptions.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
-                  </select>
-                  {!woredaLoading && !woredaError && <p className="mt-1 text-[11px] text-stone-500" aria-live="polite">{preferredLanguage === 'am' ? `${region === '' ? '' : REGION_NAMES_AM[region] || region} ውስጥ ${woredaOptions.length} ወረዳዎች ይገኛሉ።` : `${woredaOptions.length} Woredas available in ${region}.`}</p>}
-                  <p className="mt-1 text-[11px] text-stone-500">{preferredLanguage === 'am' ? 'የወረዳ ስሞች፦ Open Admin Data፣ CC BY 4.0።' : 'Woreda names: Open Admin Data, CC BY 4.0.'}</p>
-                  {woredaError && <div className="mt-1 flex items-center gap-2 text-xs text-red-700 dark:text-red-300" role="alert">
-                    <span>{woredaError}</span>
-                    <button type="button" onClick={() => setWoredaReload((n) => n + 1)} className="font-semibold underline">{preferredLanguage === 'am' ? 'እንደገና ሞክር' : 'Retry'}</button>
-                  </div>}
-                </div>
-
-                <div>
-                  <label
-                    htmlFor="reg-kebele"
-                    className="block text-xs font-medium text-stone-700 dark:text-stone-300 mb-1.5"
-                  >
-                    {t('kebeleLabel')}
-                  </label>
-
-                  <input
-                    id="reg-kebele"
-                    type="text"
-                    value={kebele}
-                    onChange={(e) => setKebele(e.target.value)}
-                    placeholder="Optional"
-                    disabled={otpLoading || loading}
-                    className="w-full px-3 py-2 text-sm rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-900"
+                    includeKebele
+                    manualKebele
+                    manualName={kebeleName}
+                    onManualNameChange={setKebeleName}
+                    language={preferredLanguage}
+                    onSelectionDetails={setRegistrationDetails}
                   />
-                </div>
+                  <label className="block text-xs font-medium text-stone-700 dark:text-stone-300">
+                    {preferredLanguage === 'am' ? 'ቀበሌ *' : 'Kebele *'}
+                    <input
+                      type="text"
+                      required
+                      maxLength={50}
+                      value={kebeleName}
+                      onChange={(event) => setKebeleName(event.target.value)}
+                      disabled={!registrationGeography.woreda_id || otpLoading || loading}
+                      placeholder={preferredLanguage === 'am' ? 'የቀበሌ ስም ያስገቡ' : 'Type your Kebele name'}
+                      className="mt-1 w-full px-3 py-2 text-sm rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-900"
+                    />
+                    <span className="mt-1 block text-[11px] font-normal text-stone-500">
+                      {preferredLanguage === 'am'
+                        ? 'በአስተዳዳሪ የተመዘገበውን ትክክለኛ የቀበሌ ስም ያስገቡ።'
+                        : 'Enter the Kebele name recorded by your administrator.'}
+                    </span>
+                  </label>
               </div>
 
               <div className="pt-2">

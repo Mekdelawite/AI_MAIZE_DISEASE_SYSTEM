@@ -42,7 +42,7 @@ from backend.app.models.extension_comment import ExtensionComment
 from backend.app.models.discussion_reply import DiscussionReply
 from backend.app.models.advisory_record import AdvisoryRecord
 from backend.app.models.extension_agent_assignment_history import ExtensionAgentAssignmentHistory
-from backend.app.models.administrative_division import GeographyRegion, GeographyZone, GeographyWoreda
+from backend.app.models.administrative_division import GeographyKebele, GeographyRegion, GeographyZone, GeographyWoreda
 from backend.app.services.extension_agent_service import ExtensionAgentService
 
 
@@ -404,6 +404,7 @@ class AdminService:
                 or not agent.region_id
                 or not agent.zone_id
                 or not agent.woreda_id
+                or not agent.kebele_id
             ):
                 raise InvalidUserStatusError(
                     "Only assigned suspended agents can be reactivated."
@@ -433,19 +434,21 @@ class AdminService:
         region_id: str,
         zone_id: str,
         woreda_id: str,
+        kebele_id: str,
         admin_id: int,
     ) -> dict[str, Any]:
         if any(
             not isinstance(value, str) or not value.strip()
-            for value in (region_id, zone_id, woreda_id)
+            for value in (region_id, zone_id, woreda_id, kebele_id)
         ):
-            raise ValueError("Region, zone, and woreda are required.")
+            raise ValueError("Region, zone, Woreda, and Kebele are required.")
         if not isinstance(admin_id, int) or admin_id < 1:
             raise ValueError("The transferring administrator is invalid.")
 
         region_id = region_id.strip()
         zone_id = zone_id.strip()
         woreda_id = woreda_id.strip()
+        kebele_id = kebele_id.strip()
 
         agent = (
             ExtensionAgent.query
@@ -458,18 +461,21 @@ class AdminService:
         region = db.session.get(GeographyRegion, region_id)
         zone = db.session.get(GeographyZone, zone_id)
         woreda = db.session.get(GeographyWoreda, woreda_id)
+        kebele = db.session.get(GeographyKebele, kebele_id)
         if (
             region is None
             or zone is None
             or woreda is None
+            or kebele is None
             or zone.region_id != region.id
             or woreda.zone_id != zone.id
+            or kebele.woreda_id != woreda.id
         ):
             raise ValueError(
                 "The selected region, zone, and woreda do not form a valid hierarchy."
             )
-        if agent.woreda_id == woreda.id:
-            raise ValueError("The agent is already assigned to this woreda.")
+        if agent.kebele_id == kebele.id:
+            raise ValueError("The agent is already assigned to this Kebele.")
 
         try:
             db.session.add(
@@ -477,12 +483,15 @@ class AdminService:
                     user_id=agent.user_id,
                     previous_woreda_id=agent.woreda_id,
                     new_woreda_id=woreda.id,
+                    previous_kebele_id=agent.kebele_id,
+                    new_kebele_id=kebele.id,
                     changed_by_admin_id=admin_id,
                 )
             )
             agent.region_id = region.id
             agent.zone_id = zone.id
             agent.woreda_id = woreda.id
+            agent.kebele_id = kebele.id
             agent.region = region.name_en
             agent.zone = zone.name_en
             agent.woreda = woreda.name_en
@@ -508,6 +517,10 @@ class AdminService:
                 "previous_woreda_id": item.previous_woreda_id,
                 "new_woreda": item.new_woreda.name_en,
                 "new_woreda_id": item.new_woreda_id,
+                "previous_kebele": item.previous_kebele.name_en if item.previous_kebele else None,
+                "previous_kebele_id": item.previous_kebele_id,
+                "new_kebele": item.new_kebele.name_en if item.new_kebele else None,
+                "new_kebele_id": item.new_kebele_id,
                 "changed_by_admin_id": item.changed_by_admin_id,
                 "changed_by_admin": (
                     item.changed_by_admin.full_name

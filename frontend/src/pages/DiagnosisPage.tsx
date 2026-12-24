@@ -108,6 +108,9 @@ export default function DiagnosisPage() {
     'idle' | 'validating' | 'checking' | 'online' | 'offline' | 'completed' | 'pending'
   >('idle');
   const activeOperationIdRef = useRef<string | null>(null);
+  // Synchronous guard: state updates land after the click handler returns,
+  // so two fast clicks would both pass an `analyzing` check alone.
+  const submitInFlightRef = useRef(false);
 
   useEffect(() => {
     let active = true;
@@ -383,30 +386,33 @@ export default function DiagnosisPage() {
   ) => {
     event.preventDefault();
 
-    if (!selectedFile || analyzing) {
+    if (!selectedFile || analyzing || submitInFlightRef.current) {
       if (!selectedFile) {
         setErrorMsg(t('imageSelectRequired'));
       }
       return;
     }
 
+    submitInFlightRef.current = true;
+
     const originalImageFile = selectedFile;
-    const operationId = createOfflineDiagnosisOperationId();
-    activeOperationIdRef.current = operationId;
-    const createdAt = new Date().toISOString();
-    setAnalyzing(true);
-    setLocalAnalyzing(false);
-    setErrorMsg(null);
-    setLocalResult(null);
-    setSlowRequestWarning(false);
-    setDiagnosisStatus('validating');
-    setImageValidationStatus('checking');
-
-    const warningTimer = window.setTimeout(() => {
-      setSlowRequestWarning(true);
-    }, 8000);
-
+    let warningTimer: number | undefined;
     try {
+      const operationId = createOfflineDiagnosisOperationId();
+      activeOperationIdRef.current = operationId;
+      const createdAt = new Date().toISOString();
+      setAnalyzing(true);
+      setLocalAnalyzing(false);
+      setErrorMsg(null);
+      setLocalResult(null);
+      setSlowRequestWarning(false);
+      setDiagnosisStatus('validating');
+      setImageValidationStatus('checking');
+
+      warningTimer = window.setTimeout(() => {
+        setSlowRequestWarning(true);
+      }, 8000);
+
       // Keep the selected original for previews; use one prepared File for
       // validation, diagnosis, and any offline queue record.
       const preparedImageFile = await prepareDiagnosisImage(originalImageFile);
@@ -440,6 +446,12 @@ export default function DiagnosisPage() {
           if (!(error instanceof ApiError) || !error.isNetworkError) {
             throw error;
           }
+
+          // A timeout means the backend was reachable but slow. Surface it
+          // instead of silently queueing the diagnosis as if we were offline.
+          if (error.code === 'TIMEOUT_ERROR') {
+            throw error;
+          }
         }
       }
 
@@ -451,6 +463,7 @@ export default function DiagnosisPage() {
       setLocalAnalyzing(true);
       const result = await localDiagnosisService.predict(preparedImageFile, user.id, {
         queueForSync: true,
+        queueFile: originalImageFile,
         operationId,
         language: diagnosisLanguage,
         explain,
@@ -476,7 +489,10 @@ export default function DiagnosisPage() {
             : t('diagnosisFailed'));
       setModelCached(await localDiagnosisService.isModelCached());
     } finally {
-      window.clearTimeout(warningTimer);
+      submitInFlightRef.current = false;
+      if (warningTimer !== undefined) {
+        window.clearTimeout(warningTimer);
+      }
       setAnalyzing(false);
       setLocalAnalyzing(false);
       setSlowRequestWarning(false);

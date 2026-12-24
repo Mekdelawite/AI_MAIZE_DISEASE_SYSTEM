@@ -1,114 +1,62 @@
-"""
-=========================================================
-Create Development Admin Account
-=========================================================
-
-Creates one administrator account for development/testing.
-
-This script is intentionally separate from the public
-registration API.
-
-=========================================================
-"""
+"""Safely create the first administrator using the configured Flask database."""
 
 from __future__ import annotations
 
 import getpass
+import sys
 
 from backend.app.main import app
 from backend.app.extensions import db
 from backend.app.models.user import User
+from backend.app.services.auth_service import AuthService, AuthServiceError
 
 
-def main() -> None:
+def create_first_admin(phone_number: str, full_name: str, password: str) -> User:
+    """Create exactly one initial admin; callers must supply a validated password."""
+    phone = AuthService.normalize_phone(phone_number)
+    name = AuthService.validate_full_name(full_name)
+    AuthService.validate_password(password)
+    try:
+        # Serialize competing bootstrap invocations on PostgreSQL. The unique
+        # phone constraint remains the final duplicate-account guard.
+        if db.engine.dialect.name == "postgresql":
+            db.session.execute(db.text("SELECT pg_advisory_xact_lock(1312902465)"))
+        if User.query.filter_by(role="admin").first() is not None:
+            raise RuntimeError("An administrator already exists; bootstrap refused.")
+        if User.query.filter_by(phone_number=phone).first() is not None:
+            raise RuntimeError("A user with that phone number already exists.")
+        user = User(phone_number=phone, full_name=name, role="admin", is_active=True)
+        user.set_password(password)
+        db.session.add(user)
+        db.session.commit()
+        return user
+    except Exception:
+        db.session.rollback()
+        raise
 
-    print("=" * 60)
-    print("AI MAIZE DISEASE SYSTEM")
-    print("Development Admin Account Creation")
-    print("=" * 60)
 
-    phone_number = input(
-        "Admin phone number: "
-    ).strip()
-
-    full_name = input(
-        "Admin full name: "
-    ).strip()
-
-    password = getpass.getpass(
-        "Admin password: "
-    )
-
-    confirm_password = getpass.getpass(
-        "Confirm password: "
-    )
-
-    if password != confirm_password:
-        print(
-            "ERROR: Passwords do not match."
-        )
-        return
-
-    if len(password) < 8:
-        print(
-            "ERROR: Password must contain "
-            "at least 8 characters."
-        )
-        return
-
-    with app.app_context():
-
-        existing_user = (
-            User.query
-            .filter_by(
-                phone_number=phone_number
-            )
-            .first()
-        )
-
-        if existing_user is not None:
-            print(
-                "ERROR: A user with this phone "
-                "number already exists."
-            )
-            return
-
-        admin = User(
-            phone_number=phone_number,
-            full_name=full_name,
-            role="admin",
-            preferred_language="en",
-            is_active=True,
-        )
-
-        admin.set_password(password)
-
-        try:
-
-            db.session.add(admin)
-            db.session.commit()
-
-        except Exception as error:
-
-            db.session.rollback()
-
-            print(
-                "ERROR: Failed to create admin:"
-            )
-            print(error)
-
-            return
-
-        print()
-        print("=" * 60)
-        print("ADMIN CREATED SUCCESSFULLY")
-        print("=" * 60)
-        print(f"ID:    {admin.id}")
-        print(f"Name:  {admin.full_name}")
-        print(f"Phone: {admin.phone_number}")
-        print(f"Role:  {admin.role}")
-        print("=" * 60)
+def main() -> int:
+    print("Create the first MaizeCare administrator")
+    phone = input("Admin phone number (+251...): ").strip()
+    name = input("Admin full name: ").strip()
+    password = getpass.getpass("Admin password (hidden): ")
+    confirm = getpass.getpass("Confirm password (hidden): ")
+    if password != confirm:
+        print("ERROR: Passwords do not match.", file=sys.stderr)
+        return 1
+    try:
+        with app.app_context():
+            user = create_first_admin(phone, name, password)
+    except (RuntimeError, AuthServiceError, ValueError) as exc:
+        print(f"ERROR: {exc}", file=sys.stderr)
+        return 1
+    except Exception:
+        # Never print database exception details, which can contain connection data.
+        print("ERROR: Admin creation failed. Check database availability and schema.", file=sys.stderr)
+        return 1
+    print(f"Administrator created (ID {user.id}, phone {user.phone_number}).")
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())

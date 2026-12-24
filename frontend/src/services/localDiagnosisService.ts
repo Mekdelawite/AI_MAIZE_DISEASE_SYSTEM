@@ -371,6 +371,7 @@ export const localDiagnosisService = {
     userId?: string | number,
     options: {
       queueForSync?: boolean;
+      queueFile?: File;
       operationId?: string;
       language?: 'en' | 'am';
       explain?: boolean;
@@ -424,7 +425,7 @@ export const localDiagnosisService = {
           throw new Error('An authenticated farmer is required to save this diagnosis for synchronization.');
         }
 
-        await offlineDiagnosisStore.save(result, file, userId, {
+        await offlineDiagnosisStore.save(result, options.queueFile ?? file, userId, {
           operationId: options.operationId,
           language: options.language,
           explain: options.explain,

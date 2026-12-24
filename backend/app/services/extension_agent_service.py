@@ -30,6 +30,7 @@ from typing import Any
 from backend.app.extensions import db
 from backend.app.models.user import User
 from backend.app.models.extension_agent import ExtensionAgent
+from backend.app.models.administrative_division import GeographyKebele
 from backend.app.models.extension_agent_activation import ExtensionAgentActivation
 from backend.app.models.extension_agent_assignment_history import ExtensionAgentAssignmentHistory
 from backend.app.models.administrative_division import (
@@ -41,6 +42,10 @@ from backend.app.services.auth_service import (
     AuthService,
     AuthServiceError,
     UserAlreadyExistsError,
+)
+from backend.app.services.kebele_registry_service import (
+    KebeleRegistryError,
+    create_or_get_verified_kebele,
 )
 from sqlalchemy.exc import IntegrityError
 
@@ -202,6 +207,10 @@ class ExtensionAgentService:
         region_id: str,
         zone_id: str,
         woreda_id: str,
+        kebele_id: str | None = None,
+        kebele: str | None = None,
+        create_kebele: bool = False,
+        verify_new_kebele: bool = False,
         verification_method: str,
         professional_info_verified: bool,
         verified_by_admin_id: int,
@@ -243,10 +252,11 @@ class ExtensionAgentService:
             raise ValueError("Verification method must be email or sms.")
 
         if not all(isinstance(value, str) and value.strip() for value in (region_id, zone_id, woreda_id)):
-            raise ValueError("Region, zone, and woreda are required.")
+            raise ValueError("Region, zone, and Woreda are required.")
+        kebele_name = AuthService.validate_kebele(kebele)
         region = db.session.get(GeographyRegion, region_id.strip())
         zone = db.session.get(GeographyZone, zone_id.strip())
-        woreda = db.session.get(GeographyWoreda, woreda_id.strip())
+        woreda = GeographyWoreda.query.filter_by(id=woreda_id.strip()).with_for_update().first()
         if (
             region is None
             or zone is None
@@ -257,9 +267,31 @@ class ExtensionAgentService:
             raise ValueError(
                 "The selected region, zone, and woreda do not form a valid hierarchy."
             )
-
         if not isinstance(verified_by_admin_id, int) or verified_by_admin_id < 1:
             raise ValueError("The verifying administrator is invalid.")
+
+        selected_kebele = None
+        if isinstance(kebele_id, str) and kebele_id.strip():
+            selected_kebele = db.session.get(GeographyKebele, kebele_id.strip())
+            if selected_kebele is None or selected_kebele.verification_status != "verified":
+                raise ValueError("A verified Kebele assignment is required for agent creation.")
+            if selected_kebele.woreda_id != woreda.id:
+                raise ValueError("The selected Kebele does not belong to the selected Woreda.")
+            if kebele_name and kebele_name.casefold() != selected_kebele.normalized_name:
+                raise ValueError("The Kebele name and selected Kebele ID do not match.")
+        elif kebele_name:
+            if create_kebele is not True or verify_new_kebele is not True:
+                raise ValueError("Creating a new Kebele for an agent requires explicit administrator verification.")
+            try:
+                selected_kebele, _ = create_or_get_verified_kebele(
+                    name=kebele_name,
+                    woreda_id=woreda.id,
+                    admin_id=verified_by_admin_id,
+                )
+            except KebeleRegistryError as exc:
+                raise ValueError(str(exc)) from exc
+        else:
+            raise ValueError("Select a verified Kebele or explicitly create and verify one.")
 
         specialization = cls.validate_specialization(specialization)
         certification_number = cls.validate_certification_number(certification_number)
@@ -309,6 +341,7 @@ class ExtensionAgentService:
                 region_id=region.id,
                 zone_id=zone.id,
                 woreda_id=woreda.id,
+                kebele_id=selected_kebele.id,
                 email=email,
                 employee_id=employee_id,
                 organization=organization,
@@ -331,6 +364,8 @@ class ExtensionAgentService:
                     user_id=user.id,
                     previous_woreda_id=None,
                     new_woreda_id=woreda.id,
+                    previous_kebele_id=None,
+                    new_kebele_id=selected_kebele.id,
                     changed_by_admin_id=verified_by_admin_id,
                 )
             )
@@ -653,6 +688,8 @@ class ExtensionAgentService:
             "region_id": agent.region_id,
             "zone_id": agent.zone_id,
             "woreda_id": agent.woreda_id,
+            "kebele": agent.kebele_record.name_en if agent.kebele_record else None,
+            "kebele_id": agent.kebele_id,
             "email": agent.email,
             "employee_id": agent.employee_id,
             "organization": agent.organization,

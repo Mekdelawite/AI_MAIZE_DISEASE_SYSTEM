@@ -99,6 +99,18 @@ class DiscussionPost(db.Model):
         index=True,
     )
 
+    target_kebele_id = db.Column(
+        db.String(32),
+        db.ForeignKey("geography_kebeles.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
+
+    attachment_path = db.Column(db.String(500), nullable=True)
+    attachment_name = db.Column(db.String(255), nullable=True)
+    attachment_mime_type = db.Column(db.String(120), nullable=True)
+    attachment_size = db.Column(db.Integer, nullable=True)
+
     priority = db.Column(
         db.String(20),
         nullable=False,
@@ -136,6 +148,11 @@ class DiscussionPost(db.Model):
             "discussion_posts",
             lazy=True,
         ),
+    )
+
+    target_kebele_record = db.relationship(
+        "GeographyKebele",
+        foreign_keys=[target_kebele_id],
     )
 
     def __repr__(self) -> str:

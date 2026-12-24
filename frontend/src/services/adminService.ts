@@ -10,6 +10,10 @@ export interface CreateExtensionAgentPayload {
   region_id: string;
   zone_id: string;
   woreda_id: string;
+  kebele?: string;
+  kebele_id?: string;
+  create_kebele?: boolean;
+  verify_new_kebele?: boolean;
   verification_method: 'email' | 'sms';
   professional_info_verified: true;
   preferred_language?: 'en' | 'am';
@@ -35,6 +39,8 @@ export interface ExtensionAgentRecord {
   zone_id: string | null;
   woreda: string | null;
   woreda_id: string | null;
+  kebele: string | null;
+  kebele_id: string | null;
   professional_info_verified: boolean;
   professional_info_verified_by_id: number | null;
   professional_info_verified_by: string | null;
@@ -63,6 +69,18 @@ export interface AutomaticOutbreakPayload {
 }
 
 export const adminService = {
+  async getPendingKebeleRequests(): Promise<any[]> {
+    const rows = await apiRequest<any[]>('/api/admin/kebele-requests', { method: 'GET' });
+    return Array.isArray(rows) ? rows : [];
+  },
+  async reviewKebeleRequest(id: string, decision: 'verified' | 'rejected', verification_notes?: string): Promise<any> {
+    return apiRequest(`/api/admin/kebele-requests/${encodeURIComponent(id)}`, {
+      method: 'PATCH', body: { decision, verification_notes },
+    });
+  },
+  async requestMissingKebele(payload: { name: string; woreda_id: string }): Promise<any> {
+    return apiRequest('/api/admin/kebele-requests', { method: 'POST', body: payload });
+  },
   async sendRegionalAlert(payload: { regions: string[]; message_en: string; message_am: string; method: 'sms' | 'app' | 'both' }): Promise<any> {
     return apiRequest('/api/admin/regional-alerts', { method: 'POST', body: payload });
   },
@@ -117,7 +135,7 @@ export const adminService = {
   },
 
   async getExtensionAgentGeography(
-    level: 'regions' | 'zones' | 'woredas',
+    level: 'regions' | 'zones' | 'woredas' | 'kebeles',
     parentId?: string,
   ): Promise<AdminGeographyOption[]> {
     const res = await apiRequest<any>('/api/admin/extension-agent-geography', {
@@ -148,7 +166,7 @@ export const adminService = {
 
   async transferExtensionAgent(
     userId: number,
-    assignment: { region_id: string; zone_id: string; woreda_id: string },
+    assignment: { region_id: string; zone_id: string; woreda_id: string; kebele_id: string },
   ): Promise<any> {
     return apiRequest(
       `/api/admin/extension-agents/${encodeURIComponent(String(userId))}/assignment`,

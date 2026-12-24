@@ -127,6 +127,74 @@ def _allowed_file(filename: str) -> bool:
 
 
 # =========================================================
+# CLIENT-SAFE ERROR HELPERS
+# =========================================================
+
+def _find_invalid_image_error(
+    error: BaseException,
+):
+    """
+    Return the first InvalidImageError found in an exception chain.
+
+    The AI layer wraps image validation failures in generic
+    diagnosis errors. Walking the chain lets the route report the
+    farmer-facing validation message instead of the wrapper text.
+    """
+
+    from ml_model.inference.exceptions import (
+        InvalidImageError,
+    )
+
+    current_error: BaseException | None = error
+
+    while current_error is not None:
+
+        if isinstance(
+            current_error,
+            InvalidImageError,
+        ):
+            return current_error
+
+        current_error = (
+            current_error.__cause__
+            or current_error.__context__
+        )
+
+    return None
+
+
+def _public_sync_error_message(
+    error: OfflineSyncError,
+) -> str | None:
+    """
+    Return a client-safe synchronization error message.
+
+    Only the image-validation guidance is exposed. Internal
+    diagnosis details and filesystem paths are logged by the
+    route and never returned to the client.
+    """
+
+    invalid_image_error = (
+        _find_invalid_image_error(error)
+    )
+
+    if invalid_image_error is not None:
+
+        return str(invalid_image_error)
+
+    message = str(error)
+
+    if "does not appear to show a maize leaf" in message:
+
+        return (
+            "The image does not appear to show a maize leaf. "
+            "Please select a clear photo of a maize leaf."
+        )
+
+    return None
+
+
+# =========================================================
 # SYNCHRONIZATION ENDPOINT
 # =========================================================
 
@@ -466,12 +534,41 @@ def synchronize():
 
     except OfflineSyncError as error:
 
+        # Log the internal detail; never return it to the client.
+        current_app.logger.warning(
+            "Offline synchronization rejected for "
+            "user_id=%s operation_id=%s: %s",
+            user_id,
+            operation_id,
+            error,
+        )
+
+        public_message = (
+            _public_sync_error_message(error)
+        )
+
+        if public_message is not None:
+
+            return jsonify(
+                {
+                    "success": False,
+                    "error": {
+                        "code": "INVALID_IMAGE",
+                        "message": public_message,
+                    },
+                }
+            ), 400
+
         return jsonify(
             {
                 "success": False,
                 "error": {
                     "code": "OFFLINE_SYNC_ERROR",
-                    "message": str(error),
+                    "message": (
+                        "The diagnosis could not be "
+                        "completed. Please try again "
+                        "with a different image."
+                    ),
                 },
             }
         ), 400

@@ -294,6 +294,8 @@ class RegistrationOTPService:
         region: str | None = None,
         woreda: str | None = None,
         kebele: str | None = None,
+        woreda_id: str | None = None,
+        kebele_id: str | None = None,
         latitude: float | None = None,
         longitude: float | None = None,
         sms_opt_in: bool = False,
@@ -365,6 +367,8 @@ class RegistrationOTPService:
                 region=region,
                 woreda=woreda,
                 kebele=kebele,
+                woreda_id=woreda_id,
+                kebele_id=kebele_id,
                 latitude=latitude,
                 longitude=longitude,
                 sms_opt_in=sms_opt_in,
@@ -424,6 +428,10 @@ class RegistrationOTPService:
         if window_start and window_start.tzinfo is None:
             window_start = window_start.replace(tzinfo=timezone.utc)
 
+        previous_last_sent_at = activation.last_sent_at
+        previous_resend_window_started_at = activation.resend_window_started_at
+        previous_resend_count = activation.resend_count
+
         if window_start is None or now - window_start >= timedelta(hours=1):
             activation.resend_window_started_at = now
             activation.resend_count = 0
@@ -448,6 +456,12 @@ class RegistrationOTPService:
                 "The frontend activation URL is not configured."
             )
 
+        def restore_failed_delivery_state() -> None:
+            activation.last_sent_at = previous_last_sent_at
+            activation.resend_window_started_at = previous_resend_window_started_at
+            activation.resend_count = previous_resend_count
+            db.session.commit()
+
         if activation.verification_method == "email":
             if not agent.email:
                 raise RegistrationOTPValidationError("This extension-agent account has no registered email address.")
@@ -466,6 +480,7 @@ class RegistrationOTPService:
                     html_message=("<html><body>" + f"<p>Hello {escape(user.full_name)},</p>" + "<p>An administrator created a MaizeCare extension-agent account for you. Accept the invitation and set your password using the link below. The link expires in 24 hours.</p>" + f'<p><a href="{escape(invitation_url, quote=True)}">Accept invitation and set password</a></p>' + "<p>If you did not expect this account, you can ignore this email.</p></body></html>"),
                 )
             except Exception as exc:
+                restore_failed_delivery_state()
                 if isinstance(exc, RegistrationOTPError): raise
                 raise RegistrationOTPDeliveryError("Unable to deliver the email invitation. An administrator can resend it.") from exc
             return {"expires_in_seconds": 24 * 60 * 60, "resend_after_seconds": cls.RESEND_COOLDOWN_SECONDS}
@@ -481,15 +496,42 @@ class RegistrationOTPService:
             db.session.commit()
             result = SMSService.send_sms(
                 user.phone_number,
-                f"MaizeCare extension-agent activation code is {code}. Expires in {cls.OTP_EXPIRES_MINUTES} minutes. Activate: {frontend_url}/activate-extension-agent. Do not share this code.",
-                recipient_type="extension_agent", notification_type="extension_agent_activation",
-                language=user.preferred_language, user_id=user.id, redact_message=True,
+                (
+                    f"MaizeCare extension-agent confirmation code is {code}. "
+                    f"It expires in {cls.OTP_EXPIRES_MINUTES} minutes. "
+                    f"Activate your account and set your password: "
+                    f"{frontend_url}/activate-extension-agent. "
+                    "Do not share this code."
+                ),
+                recipient_type="extension_agent",
+                notification_type="extension_agent_activation",
+                language=user.preferred_language,
             )
             if not result.get("success"):
-                raise RegistrationOTPDeliveryError("The SMS provider did not accept the activation code.")
-        except RegistrationOTPError:
-            raise
+                if agent.email:
+                    restore_failed_delivery_state()
+                    activation.verification_method = "email"
+                    db.session.commit()
+                    return cls.send_extension_agent_activation_code(user_id)
+                provider_detail = (
+                    result.get("provider_status")
+                    or result.get("provider_status_code")
+                    or result.get("status")
+                    or result.get("error")
+                    or "unknown provider response"
+                )
+                raise RegistrationOTPDeliveryError(
+                    "The SMS provider did not accept the activation code "
+                    f"({provider_detail})."
+                )
+        except RegistrationOTPDeliveryError as exc:
+            restore_failed_delivery_state()
+            raise exc
+        except RegistrationOTPError as exc:
+            restore_failed_delivery_state()
+            raise exc
         except Exception as exc:
+            restore_failed_delivery_state()
             raise RegistrationOTPDeliveryError("Unable to deliver the activation code. An administrator can resend it.") from exc
         return {"expires_in_seconds": cls.OTP_EXPIRES_MINUTES * 60, "resend_after_seconds": cls.RESEND_COOLDOWN_SECONDS}
 
@@ -622,6 +664,7 @@ class RegistrationOTPService:
             or user.is_active
             or not agent.professional_info_verified
             or not agent.woreda_id
+            or not agent.kebele_id
         ):
             activation.activation_token_hash = None
             activation.activation_token_expires_at = None

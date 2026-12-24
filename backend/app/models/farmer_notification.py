@@ -66,6 +66,13 @@ class FarmerNotification(db.Model):
         nullable=True,
     )
 
+    conversation_id = db.Column(
+        db.Integer,
+        db.ForeignKey("private_conversations.id", ondelete="CASCADE"),
+        nullable=True,
+        index=True,
+    )
+
     is_read = db.Column(
         db.Boolean,
         nullable=False,

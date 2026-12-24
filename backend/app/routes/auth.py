@@ -35,6 +35,7 @@ from flask_jwt_extended import (
     jwt_required,
 )
 
+from backend.app.extensions import db
 from backend.app.services.auth_service import (
     AuthService,
     AuthServiceError,
@@ -43,6 +44,7 @@ from backend.app.services.auth_service import (
     UserAlreadyExistsError,
     UserNotFoundError,
 )
+from backend.app.models import GeographyKebele, GeographyRegion, GeographyZone, GeographyWoreda
 from backend.app.services.login_attempt_service import (
     LoginAttemptService,
 )
@@ -114,6 +116,40 @@ def error_response(
             },
         }
     ), status_code
+
+
+@auth_bp.get("/geography")
+def get_public_geography():
+    """Read-only region, zone, and woreda data used by public registration."""
+    level = request.args.get("level", "").strip().lower()
+    parent_id = request.args.get("parent_id", "").strip()
+    if level not in {"regions", "zones", "woredas", "kebeles"}:
+        return error_response("INVALID_GEOGRAPHY_LEVEL", "level must be regions, zones, woredas, or kebeles.", 400)
+    if level == "regions":
+        rows = GeographyRegion.query.order_by(GeographyRegion.name_en).all()
+        data = [{"id": row.id, "name_en": row.name_en, "name_local": row.name_local} for row in rows]
+    elif level == "zones":
+        if not parent_id:
+            return error_response("MISSING_GEOGRAPHY_PARENT", "parent_id is required for zones.", 400)
+        if db.session.get(GeographyRegion, parent_id) is None:
+            return error_response("INVALID_GEOGRAPHY_PARENT", "The specified Region does not exist.", 400)
+        rows = GeographyZone.query.filter_by(region_id=parent_id).order_by(GeographyZone.name_en).all()
+        data = [{"id": row.id, "name_en": row.name_en, "name_local": row.name_local, "parent_id": row.region_id} for row in rows]
+    elif level == "woredas":
+        if not parent_id:
+            return error_response("MISSING_GEOGRAPHY_PARENT", "parent_id is required for woredas.", 400)
+        if db.session.get(GeographyZone, parent_id) is None:
+            return error_response("INVALID_GEOGRAPHY_PARENT", "The specified Zone does not exist.", 400)
+        rows = GeographyWoreda.query.filter_by(zone_id=parent_id).order_by(GeographyWoreda.name_en).all()
+        data = [{"id": row.id, "name_en": row.name_en, "name_local": row.name_local, "parent_id": row.zone_id} for row in rows]
+    else:
+        if not parent_id:
+            return error_response("MISSING_GEOGRAPHY_PARENT", "parent_id (Woreda ID) is required for kebeles.", 400)
+        if db.session.get(GeographyWoreda, parent_id) is None:
+            return error_response("INVALID_GEOGRAPHY_PARENT", "The specified Woreda does not exist.", 400)
+        rows = GeographyKebele.query.filter_by(woreda_id=parent_id, verification_status="verified").order_by(GeographyKebele.name_en).all()
+        data = [{"id": row.id, "name_en": row.name_en, "name_local": row.name_local, "parent_id": row.woreda_id} for row in rows]
+    return success_response(data)
 
 
 # =========================================================
@@ -200,6 +236,7 @@ def register():
         "password",
         "region",
         "woreda",
+        "woreda_id",
     )
 
     missing_fields = [
@@ -215,6 +252,13 @@ def register():
             400,
         )
 
+    if not data.get("kebele") and not data.get("kebele_id"):
+        return error_response(
+            "VALIDATION_ERROR",
+            "Kebele name is required.",
+            400,
+        )
+
     try:
         user = RegistrationOTPService.complete_registration(
             phone_number=data["phone_number"],
@@ -226,6 +270,8 @@ def register():
             region=data["region"],
             woreda=data["woreda"],
             kebele=data.get("kebele"),
+            woreda_id=data["woreda_id"],
+            kebele_id=data.get("kebele_id"),
             latitude=data.get("latitude"),
             longitude=data.get("longitude"),
             sms_opt_in=data.get("sms_opt_in", False),

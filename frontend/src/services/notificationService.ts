@@ -8,6 +8,7 @@ export interface FarmerNotification {
   notification_type?: string;
   outbreak_alert_id?: number | null;
   discussion_post_id?: number | null;
+  conversation_id?: number | null;
   is_read: boolean;
   created_at: string;
 }
@@ -47,7 +48,7 @@ export const notificationService = {
   },
 
   async getFarmerNotifications(): Promise<FarmerNotification[]> {
-    const response = await apiRequest<FarmerNotificationsResponse>('/api/farmer/notifications', { method: 'GET' });
+    const response = await apiRequest<FarmerNotificationsResponse>('/api/discussion/private/notifications', { method: 'GET' });
     if (!Array.isArray(response?.notifications)) {
       throw new Error('The notification service returned an invalid response.');
     }
@@ -55,7 +56,7 @@ export const notificationService = {
   },
 
   async getUnreadCount(): Promise<number> {
-    const response = await apiRequest<any>('/api/farmer/notifications/unread-count', { method: 'GET' });
+    const response = await apiRequest<any>('/api/discussion/private/notifications/unread-count', { method: 'GET' });
     if (typeof response?.count !== 'number' || response.count < 0) {
       throw new Error('The notification service returned an invalid unread count.');
     }
@@ -63,13 +64,13 @@ export const notificationService = {
   },
 
   async markNotificationRead(notificationId: number): Promise<void> {
-    await apiRequest<any>(`/api/farmer/notifications/${encodeURIComponent(String(notificationId))}/read`, {
+    await apiRequest<any>(`/api/discussion/private/notifications/${encodeURIComponent(String(notificationId))}/read`, {
       method: 'PATCH',
     });
   },
 
   async markAllNotificationsRead(): Promise<number> {
-    const response = await apiRequest<any>('/api/farmer/notifications/read-all', {
+    const response = await apiRequest<any>('/api/discussion/private/notifications/read-all', {
       method: 'PATCH',
     });
     return typeof response?.updated === 'number' ? response.updated : 0;

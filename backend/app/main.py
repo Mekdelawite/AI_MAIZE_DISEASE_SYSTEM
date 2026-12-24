@@ -7,6 +7,8 @@ Flask Backend Application
 
 from __future__ import annotations
 
+from pathlib import Path
+
 from flask_jwt_extended import JWTManager
 from flask import Flask, jsonify
 from flask_cors import CORS
@@ -90,7 +92,7 @@ def create_app(
     # =====================================================
 
     db.init_app(app)
-    migrate.init_app(app, db)
+    migrate.init_app(app, db, directory=str(Path(__file__).resolve().parents[1] / "alembic"))
     jwt.init_app(app)
 
     @jwt.token_in_blocklist_loader
@@ -162,6 +164,33 @@ def create_app(
     # A PostgreSQL advisory lock elects one worker across multi-worker
     # deployments. Testing and Flask's debug reloader parent stay scheduler-free.
     start_smart_notification_scheduler(app)
+
+    # =====================================================
+    # ERROR HANDLERS
+    # =====================================================
+
+    @app.errorhandler(413)
+    def request_too_large(_error):
+        """
+        Return the standard JSON error envelope when Flask rejects
+        an upload that exceeds MAX_CONTENT_LENGTH.
+
+        Werkzeug's default response is HTML, which the frontend
+        cannot read as a meaningful error message.
+        """
+
+        return jsonify(
+            {
+                "success": False,
+                "error": {
+                    "code": "IMAGE_TOO_LARGE",
+                    "message": (
+                        "The uploaded image is too large. "
+                        "Maximum upload size is 5 MB."
+                    ),
+                },
+            }
+        ), 413
 
     # =====================================================
     # ROOT ENDPOINT

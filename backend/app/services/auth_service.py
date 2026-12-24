@@ -36,8 +36,13 @@ from datetime import datetime, timezone
 from typing import Any
 
 from backend.app.extensions import db
+from backend.app.models.administrative_division import GeographyKebele, GeographyWoreda
 from backend.app.models.extension_agent import ExtensionAgent
 from backend.app.models.user import User
+from backend.app.services.kebele_registry_service import (
+    KebeleRegistryError,
+    find_or_create_farmer_request,
+)
 
 
 # =========================================================
@@ -365,6 +370,7 @@ class AuthService:
             )
 
         kebele = kebele.strip()
+        kebele = " ".join(kebele.split())
 
         if not kebele:
             return None
@@ -535,6 +541,8 @@ class AuthService:
         region: str | None = None,
         woreda: str | None = None,
         kebele: str | None = None,
+        woreda_id: str | None = None,
+        kebele_id: str | None = None,
         latitude: float | None = None,
         longitude: float | None = None,
         sms_opt_in: bool = False,
@@ -548,8 +556,9 @@ class AuthService:
             - region
             - woreda
 
+        Required farmer profile information:
+            - kebele_id selected from the geography API
         Optional farmer profile information:
-            - kebele
             - latitude
             - longitude
             - sms_opt_in
@@ -612,6 +621,41 @@ class AuthService:
             kebele
         )
 
+        if not isinstance(woreda_id, str) or not woreda_id.strip():
+            raise AuthServiceError("A database Woreda ID is required with the selected Kebele.")
+        existing_user = cls.get_user_by_phone(phone_number)
+        if existing_user is not None:
+            raise UserAlreadyExistsError(
+                "An account with this phone number already exists."
+            )
+
+        selected_woreda = db.session.get(GeographyWoreda, woreda_id.strip())
+        if selected_woreda is None:
+            raise AuthServiceError("The selected Woreda is invalid.")
+        if selected_woreda.name_en != woreda or selected_woreda.zone.region.name_en != region:
+            raise AuthServiceError("The selected Region and Woreda do not form a valid geography hierarchy.")
+        new_kebele_request = False
+        if isinstance(kebele_id, str) and kebele_id.strip():
+            selected_kebele = db.session.get(GeographyKebele, kebele_id.strip())
+            if selected_kebele is None or selected_kebele.verification_status != "verified":
+                raise AuthServiceError("Choose a verified Kebele or enter its name as a new request.")
+        elif kebele:
+            try:
+                selected_kebele, new_kebele_request = find_or_create_farmer_request(
+                    name=kebele,
+                    woreda_id=selected_woreda.id,
+                )
+            except KebeleRegistryError as exc:
+                raise AuthServiceError(str(exc)) from exc
+        else:
+            raise AuthServiceError("Kebele name is required.")
+        if selected_kebele.woreda_id != selected_woreda.id:
+            raise AuthServiceError("The selected Kebele does not belong to the selected Woreda.")
+        if kebele and " ".join(kebele.split()).casefold() != selected_kebele.normalized_name:
+            raise AuthServiceError("Kebele name and selected Kebele ID do not match.")
+        # Keep the legacy farmer-profile text field within its existing limit.
+        kebele = cls.validate_kebele(selected_kebele.name_en)
+
         latitude = cls.validate_latitude(
             latitude
         )
@@ -627,17 +671,6 @@ class AuthService:
         # =================================================
         # DUPLICATE CHECK
         # =================================================
-
-        existing_user = cls.get_user_by_phone(
-            phone_number
-        )
-
-        if existing_user is not None:
-
-            raise UserAlreadyExistsError(
-                "A user with this phone number "
-                "already exists."
-            )
 
         # =================================================
         # CREATE USER
@@ -663,16 +696,6 @@ class AuthService:
             FarmerProfile,
         )
 
-        farmer_profile = FarmerProfile(
-            user=user,
-            region=region,
-            woreda=woreda,
-            kebele=kebele,
-            latitude=latitude,
-            longitude=longitude,
-            sms_opt_in=sms_opt_in,
-        )
-
         # =================================================
         # DATABASE TRANSACTION
         # =================================================
@@ -681,6 +704,22 @@ class AuthService:
 
             db.session.add(
                 user
+            )
+
+            db.session.flush()
+
+            if new_kebele_request:
+                selected_kebele.created_by_user_id = user.id
+
+            farmer_profile = FarmerProfile(
+                user=user,
+                region=region,
+                woreda=woreda,
+                kebele=kebele,
+                kebele_id=selected_kebele.id,
+                latitude=latitude,
+                longitude=longitude,
+                sms_opt_in=sms_opt_in,
             )
 
             db.session.add(

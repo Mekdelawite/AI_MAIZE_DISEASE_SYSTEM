@@ -20,9 +20,10 @@ from backend.app.models.offline_sync_record import OfflineSyncRecord
 from backend.app.models.pending_registration import PendingRegistration
 from backend.app.models.farmer_notification import FarmerNotification
 from backend.app.models.farmer_push import FarmerPushDelivery, FarmerPushSubscription
-from backend.app.models.administrative_division import GeographyRegion, GeographyZone, GeographyWoreda
+from backend.app.models.administrative_division import GeographyKebele, GeographyRegion, GeographyZone, GeographyWoreda
 from backend.app.models.extension_agent_activation import ExtensionAgentActivation
 from backend.app.models.extension_agent_assignment_history import ExtensionAgentAssignmentHistory
+from backend.app.models.private_conversation import PrivateConversation, PrivateMessage
 __all__ = [
     "User",
     "DiagnosisRecord",
@@ -44,6 +45,9 @@ __all__ = [
     "GeographyRegion",
     "GeographyZone",
     "GeographyWoreda",
+    "GeographyKebele",
     "ExtensionAgentActivation",
     "ExtensionAgentAssignmentHistory",
+    "PrivateConversation",
+    "PrivateMessage",
 ]

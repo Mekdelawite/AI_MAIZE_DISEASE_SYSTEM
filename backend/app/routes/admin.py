@@ -41,6 +41,7 @@ from sqlalchemy import func
 
 from backend.app.extensions import db
 from backend.app.models.administrative_division import (
+    GeographyKebele,
     GeographyRegion,
     GeographyZone,
     GeographyWoreda,
@@ -77,6 +78,13 @@ from backend.app.services.registration_otp_service import (
     RegistrationOTPDeliveryError,
     RegistrationOTPValidationError,
 )
+from backend.app.services.kebele_registry_service import (
+    KebeleRegistryError,
+    find_or_create_farmer_request,
+    list_pending_kebele_requests,
+    review_kebele_request,
+)
+
 # =========================================================
 # BLUEPRINT
 # =========================================================
@@ -86,6 +94,67 @@ admin_bp = Blueprint(
     __name__,
     url_prefix="/api/admin",
 )
+
+
+@admin_bp.get("/kebele-requests")
+@jwt_required()
+@roles_required("admin")
+def list_kebele_requests():
+    return success_response([{
+        "id": row.id,
+        "requested_name": row.requested_name or row.name_en,
+        "woreda_id": row.woreda_id,
+        "woreda": row.woreda.name_en,
+        "zone": row.woreda.zone.name_en,
+        "region": row.woreda.zone.region.name_en,
+    } for row in list_pending_kebele_requests()])
+
+
+@admin_bp.post("/kebele-requests")
+@jwt_required()
+@roles_required("admin")
+def create_kebele_request():
+    payload = request.get_json(silent=True)
+    if not isinstance(payload, dict):
+        return error_response("INVALID_REQUEST", "Request body must contain valid JSON.", 400)
+    try:
+        row, created = find_or_create_farmer_request(
+            name=payload.get("name"), woreda_id=payload.get("woreda_id"),
+            created_by_user_id=int(get_jwt_identity()),
+        )
+        db.session.commit()
+        return success_response({"id": row.id, "woreda_id": row.woreda_id,
+                                 "verification_status": row.verification_status,
+                                 "created": created}, 201 if created else 200)
+    except (KebeleRegistryError, TypeError) as exc:
+        db.session.rollback()
+        return error_response("INVALID_KEBELE_REQUEST", str(exc), 400)
+
+
+@admin_bp.patch("/kebele-requests/<string:kebele_id>")
+@jwt_required()
+@roles_required("admin")
+def review_kebele(kebele_id: str):
+    payload = request.get_json(silent=True)
+    if not isinstance(payload, dict):
+        return error_response("INVALID_REQUEST", "Request body must contain valid JSON.", 400)
+    try:
+        result = review_kebele_request(
+            kebele_id=kebele_id, admin_id=int(get_jwt_identity()),
+            decision=payload.get("decision"), verification_notes=payload.get("verification_notes"),
+            canonical_kebele_id=payload.get("canonical_kebele_id"),
+            expected_farmer_count=payload.get("expected_farmer_count"),
+            expected_agent_count=payload.get("expected_agent_count"),
+        )
+        db.session.commit()
+        return success_response(result)
+    except KebeleRegistryError as exc:
+        db.session.rollback()
+        return error_response("INVALID_KEBELE_REVIEW", str(exc), 400)
+    except Exception:
+        db.session.rollback()
+        current_app.logger.exception("Kebele review transaction failed for %s.", kebele_id)
+        return error_response("KEBELE_REVIEW_ERROR", "Unable to complete Kebele review.", 500)
 
 
 # =========================================================
@@ -151,6 +220,10 @@ def create_extension_agent():
             region_id=payload.get("region_id"),
             zone_id=payload.get("zone_id"),
             woreda_id=payload.get("woreda_id"),
+            kebele_id=payload.get("kebele_id"),
+            kebele=payload.get("kebele"),
+            create_kebele=payload.get("create_kebele", False),
+            verify_new_kebele=payload.get("verify_new_kebele", False),
             verification_method=payload.get("verification_method"),
             professional_info_verified=payload.get(
                 "professional_info_verified"
@@ -190,6 +263,7 @@ def create_extension_agent():
             "Extension-agent account %s was created, but activation delivery failed: %s",
             user.id,
             exc,
+            exc_info=True,
         )
         return error_response(
             "EXTENSION_AGENT_CREATED_DELIVERY_FAILED",
@@ -285,11 +359,10 @@ def get_extension_agents():
 def get_extension_agent_geography():
     level = request.args.get("level", "").strip().lower()
     parent_id = request.args.get("parent_id", "").strip()
-
-    if level not in {"regions", "zones", "woredas"}:
+    if level not in {"regions", "zones", "woredas", "kebeles"}:
         return error_response(
             "INVALID_GEOGRAPHY_LEVEL",
-            "level must be regions, zones, or woredas.",
+            "level must be regions, zones, woredas, or kebeles.",
             400,
         )
 
@@ -321,7 +394,7 @@ def get_extension_agent_geography():
             }
             for row in rows
         ]
-    else:
+    elif level == "woredas":
         if not parent_id:
             return error_response(
                 "MISSING_GEOGRAPHY_PARENT",
@@ -343,7 +416,34 @@ def get_extension_agent_geography():
             }
             for row in rows
         ]
-
+    else:
+        if not parent_id:
+            return error_response(
+                "MISSING_GEOGRAPHY_PARENT",
+                "parent_id (Woreda ID) is required for kebeles.",
+                400,
+            )
+        if db.session.get(GeographyWoreda, parent_id) is None:
+            return error_response(
+                "INVALID_GEOGRAPHY_PARENT",
+                "The specified Woreda does not exist.",
+                400,
+            )
+        rows = (
+            GeographyKebele.query
+            .filter_by(woreda_id=parent_id, verification_status="verified")
+            .order_by(GeographyKebele.name_en)
+            .all()
+        )
+        data = [
+            {
+                "id": row.id,
+                "name_en": row.name_en,
+                "name_local": row.name_local,
+                "parent_id": row.woreda_id,
+            }
+            for row in rows
+        ]
     return success_response(data)
 
 
@@ -382,10 +482,12 @@ def resend_extension_agent_activation(user_id: int):
             str(exc),
             400,
         )
-    except RegistrationOTPDeliveryError:
+    except RegistrationOTPDeliveryError as exc:
         current_app.logger.warning(
-            "Could not resend activation code for extension agent %s.",
+            "Could not resend activation code for extension agent %s: %s",
             user_id,
+            exc,
+            exc_info=True,
         )
         return error_response(
             "EXTENSION_AGENT_ACTIVATION_DELIVERY_FAILED",
@@ -480,6 +582,7 @@ def transfer_extension_agent(user_id: int):
             region_id=payload.get("region_id"),
             zone_id=payload.get("zone_id"),
             woreda_id=payload.get("woreda_id"),
+            kebele_id=payload.get("kebele_id"),
             admin_id=admin_id,
         )
         return success_response(result)

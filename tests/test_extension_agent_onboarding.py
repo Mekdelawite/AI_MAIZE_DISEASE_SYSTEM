@@ -5,6 +5,7 @@ from flask_jwt_extended import create_access_token
 
 from backend.app.extensions import db
 from backend.app.models.administrative_division import (
+    GeographyKebele,
     GeographyRegion,
     GeographyWoreda,
     GeographyZone,
@@ -46,9 +47,10 @@ def _create_location(region_id, region_name, zone_id, zone_name, woreda_id, wore
         zone_id=zone_id,
         name_en=woreda_name,
     )
-    db.session.add_all([region, zone, woreda])
+    kebele = GeographyKebele(id=f"kebele-{woreda_id}", woreda_id=woreda_id, name_en="Kebele 01", verification_status="verified")
+    db.session.add_all([region, zone, woreda, kebele])
     db.session.flush()
-    return region, zone, woreda
+    return region, zone, woreda, kebele
 
 
 def _token(user):
@@ -68,6 +70,7 @@ def _agent_payload(*, professional_info_verified=True):
         "region_id": "region-a",
         "zone_id": "zone-a",
         "woreda_id": "woreda-a",
+        "kebele_id": "kebele-woreda-a",
         "verification_method": "sms",
         "professional_info_verified": professional_info_verified,
     }
@@ -80,10 +83,10 @@ def test_admin_activation_transfer_and_woreda_scoping(
     monkeypatch,
 ):
     admin = _create_user("admin", "0900000101")
-    region_a, zone_a, woreda_a = _create_location(
+    region_a, zone_a, woreda_a, kebele_a = _create_location(
         "region-a", "Amhara", "zone-a", "Bahir Dar", "woreda-a", "Bahir Dar Zuria"
     )
-    region_b, zone_b, woreda_b = _create_location(
+    region_b, zone_b, woreda_b, kebele_b = _create_location(
         "region-b", "Oromia", "zone-b", "Adama", "woreda-b", "Adama"
     )
     db.session.commit()
@@ -105,6 +108,22 @@ def test_admin_activation_transfer_and_woreda_scoping(
     assert rejected.status_code == 400
     assert User.query.filter_by(role="extension_agent").count() == 0
 
+    missing_kebele_payload = _agent_payload()
+    missing_kebele_payload.pop("kebele_id")
+    assert client.post(
+        "/api/admin/extension-agents",
+        headers=admin_headers,
+        json=missing_kebele_payload,
+    ).status_code == 400
+    mismatched_kebele_payload = _agent_payload()
+    mismatched_kebele_payload["kebele_id"] = kebele_b.id
+    assert client.post(
+        "/api/admin/extension-agents",
+        headers=admin_headers,
+        json=mismatched_kebele_payload,
+    ).status_code == 400
+    assert User.query.filter_by(role="extension_agent").count() == 0
+
     created = client.post(
         "/api/admin/extension-agents",
         headers=admin_headers,
@@ -120,6 +139,7 @@ def test_admin_activation_transfer_and_woreda_scoping(
     assert agent.professional_info_verified_by_id == admin.id
     assert created.get_json()["data"]["professional_info_verified_by"] == admin.full_name
     assert agent.woreda_id == woreda_a.id
+    assert agent.kebele_id == kebele_a.id
     assert "password" not in created.get_json()["data"]
     assert "code" not in created.get_json()["data"]
     assert "otp" not in created.get_json()["data"]
@@ -196,14 +216,32 @@ def test_admin_activation_transfer_and_woreda_scoping(
                 user_id=assigned_farmer.id,
                 region=region_a.name_en,
                 woreda=woreda_a.name_en,
+                kebele=kebele_a.name_en,
+                kebele_id=kebele_a.id,
             ),
             FarmerProfile(
                 user_id=foreign_farmer.id,
                 region=region_b.name_en,
                 woreda=woreda_b.name_en,
+                kebele=kebele_b.name_en,
+                kebele_id=kebele_b.id,
             ),
         ]
     )
+    same_woreda_farmer = _create_user("farmer", "0900000104")
+    other_kebele = GeographyKebele(
+        id="kebele-woreda-a-02", woreda_id=woreda_a.id, name_en="Kebele 02"
+    )
+    db.session.add_all([
+        other_kebele,
+        FarmerProfile(
+            user_id=same_woreda_farmer.id,
+            region=region_a.name_en,
+            woreda=woreda_a.name_en,
+            kebele=other_kebele.name_en,
+            kebele_id=other_kebele.id,
+        ),
+    ])
     assigned_diagnosis = DiagnosisRecord(
         user_id=assigned_farmer.id,
         disease_class="Common Rust",
@@ -222,12 +260,33 @@ def test_admin_activation_transfer_and_woreda_scoping(
     assert [
         item["id"] for item in visible.get_json()["data"]["diagnoses"]
     ] == [assigned_diagnosis.id]
+    same_woreda_diagnosis = DiagnosisRecord(
+        user_id=same_woreda_farmer.id,
+        disease_class="Northern Leaf Blight",
+        confidence=0.7,
+    )
+    db.session.add(same_woreda_diagnosis)
+    db.session.commit()
+    still_scoped = client.get("/api/extension/diagnoses", headers=agent_headers)
+    assert [item["id"] for item in still_scoped.get_json()["data"]["diagnoses"]] == [assigned_diagnosis.id]
     changed_parameter = client.get(
         f"/api/extension/diagnoses?farmer_id={foreign_farmer.id}",
         headers=agent_headers,
     )
     assert changed_parameter.status_code == 200
     assert changed_parameter.get_json()["data"]["diagnoses"] == []
+
+    invalid_transfer = client.patch(
+        f"/api/admin/extension-agents/{agent_id}/assignment",
+        headers=admin_headers,
+        json={
+            "region_id": region_b.id,
+            "zone_id": zone_b.id,
+            "woreda_id": woreda_b.id,
+            "kebele_id": kebele_a.id,
+        },
+    )
+    assert invalid_transfer.status_code == 400
 
     transfer = client.patch(
         f"/api/admin/extension-agents/{agent_id}/assignment",
@@ -236,9 +295,11 @@ def test_admin_activation_transfer_and_woreda_scoping(
             "region_id": region_b.id,
             "zone_id": zone_b.id,
             "woreda_id": woreda_b.id,
+            "kebele_id": kebele_b.id,
         },
     )
     assert transfer.status_code == 200
+    assert transfer.get_json()["data"]["kebele_id"] == kebele_b.id
     after_transfer = client.get("/api/extension/diagnoses", headers=agent_headers)
     assert after_transfer.status_code == 200
     assert [
@@ -250,6 +311,10 @@ def test_admin_activation_transfer_and_woreda_scoping(
     assert [(item.previous_woreda_id, item.new_woreda_id) for item in history] == [
         (None, woreda_a.id),
         (woreda_a.id, woreda_b.id),
+    ]
+    assert [(item.previous_kebele_id, item.new_kebele_id) for item in history] == [
+        (None, kebele_a.id),
+        (kebele_a.id, kebele_b.id),
     ]
 
     suspended = client.patch(
@@ -324,3 +389,51 @@ def test_expired_agent_activation_code_is_rejected(
         },
     )
     assert expired.status_code == 400
+
+
+def test_admin_can_create_agent_with_manually_entered_kebele(
+    client,
+    database,
+    monkeypatch,
+):
+    admin = _create_user("admin", "0900000301")
+    _, _, woreda, _ = _create_location(
+        "region-manual", "Amhara", "zone-manual", "Bahir Dar",
+        "woreda-manual", "Bahir Dar Zuria",
+    )
+    db.session.commit()
+    sent_messages = []
+    monkeypatch.setattr(
+        SMSService,
+        "send_sms",
+        staticmethod(
+            lambda phone, message, **kwargs: (
+                sent_messages.append(message)
+                or {"success": True, "status": "sent", "sms_record_id": None}
+            )
+        ),
+    )
+    payload = _agent_payload()
+    payload.update({
+        "phone_number": "0910112244",
+        "email": "manual-agent@example.org",
+        "employee_id": "EA-MANUAL",
+        "region_id": "region-manual",
+        "zone_id": "zone-manual",
+        "woreda_id": woreda.id,
+        "kebele": "Manual Entry Kebele",
+    })
+    payload.pop("kebele_id")
+
+    response = client.post(
+        "/api/admin/kebele-requests",
+        headers={"Authorization": f"Bearer {_token(admin)}"},
+        json={"name": payload["kebele"], "woreda_id": woreda.id},
+    )
+    assert response.status_code == 201, response.get_json()
+    kebele = GeographyKebele.query.filter_by(woreda_id=woreda.id, name_en="Manual Entry Kebele").one()
+    assert kebele.verification_status == "pending"
+    payload["kebele_id"] = kebele.id
+    assert client.post("/api/admin/extension-agents", headers={"Authorization": f"Bearer {_token(admin)}"}, json=payload).status_code == 400
+    assert ExtensionAgent.query.count() == 0
+    assert not sent_messages
