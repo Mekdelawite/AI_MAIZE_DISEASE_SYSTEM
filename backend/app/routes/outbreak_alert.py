@@ -25,6 +25,7 @@ from backend.app.models.extension_agent import ExtensionAgent
 from backend.app.models.outbreak_alert import OutbreakAlert
 from backend.app.services.auth_service import AuthService
 from backend.app.services.outbreak_alert_service import OutbreakAlertService
+from backend.app.routes.extension import _get_authenticated_agent
 
 
 outbreak_alert_bp = Blueprint(
@@ -85,6 +86,22 @@ def admin_required():
     claims = get_jwt()
 
     return claims.get("role") == "admin"
+
+
+def _alert_visible_to_agent(alert: OutbreakAlert, agent_profile: ExtensionAgent) -> bool:
+    """Preserve public region/Woreda alerts while isolating Kebele alerts."""
+    if not agent_profile.kebele_id or agent_profile.kebele_record is None:
+        return False
+    if alert.region != agent_profile.region:
+        return False
+    if alert.kebele:
+        return bool(
+            alert.woreda == agent_profile.woreda
+            and alert.kebele == agent_profile.kebele_record.name_en
+        )
+    if alert.woreda:
+        return alert.woreda == agent_profile.woreda
+    return True
 
 
 # =========================================================
@@ -399,21 +416,24 @@ def get_outbreak_alerts():
 
     agent_profile = None
     if is_extension_agent:
-        agent_profile = db.session.get(ExtensionAgent, user.id)
-        if (
-            agent_profile is None
-            or agent_profile.account_status != "active"
-            or not agent_profile.region_id
-            or not agent_profile.zone_id
-            or not agent_profile.woreda_id
-        ):
-            return error_response("A single active woreda assignment is required.", 403)
+        _, agent_profile = _get_authenticated_agent()
+        if agent_profile is None or agent_profile.kebele_record is None:
+            return error_response("An active Kebele assignment is required.", 403)
 
     query = OutbreakAlert.query
 
     if agent_profile is not None:
         query = query.filter(OutbreakAlert.region == agent_profile.region)
-        query = query.filter(OutbreakAlert.woreda == agent_profile.woreda)
+        query = query.filter(
+            db.or_(
+                db.and_(OutbreakAlert.woreda.is_(None), OutbreakAlert.kebele.is_(None)),
+                db.and_(OutbreakAlert.woreda == agent_profile.woreda, OutbreakAlert.kebele.is_(None)),
+                db.and_(
+                    OutbreakAlert.woreda == agent_profile.woreda,
+                    OutbreakAlert.kebele == agent_profile.kebele_record.name_en,
+                ),
+            )
+        )
 
     disease_class = request.args.get("disease_class", "").strip()
 
@@ -508,8 +528,7 @@ def get_outbreak_alert(alert_id):
             403,
         )
 
-    alert = OutbreakAlert.query.get(alert_id)
-
+    alert = db.session.get(OutbreakAlert, alert_id)
     if alert is None:
         return error_response(
             "Outbreak alert not found.",
@@ -517,16 +536,8 @@ def get_outbreak_alert(alert_id):
         )
 
     if is_extension_agent:
-        agent_profile = db.session.get(ExtensionAgent, user.id)
-        if (
-            agent_profile is None
-            or agent_profile.account_status != "active"
-            or not agent_profile.region_id
-            or not agent_profile.zone_id
-            or not agent_profile.woreda_id
-            or alert.region != agent_profile.region
-            or alert.woreda != agent_profile.woreda
-        ):
+        _, agent_profile = _get_authenticated_agent()
+        if agent_profile is None or not _alert_visible_to_agent(alert, agent_profile):
             return error_response("Outbreak alert not found.", 404)
 
     service = OutbreakAlertService()

@@ -1,6 +1,74 @@
 import { apiRequest } from './api';
 import { CompleteDiagnosisResponse, DiagnosisHistoryItem } from '../types/api';
 
+interface TopPrediction {
+  class_name?: string;
+  display_name?: string;
+  confidence?: number;
+}
+
+/**
+ * The backend returns the ranked alternatives as `top_predictions`
+ * (a sibling of `prediction`), while the result page renders
+ * `prediction.probabilities`. Map the real response into the shape
+ * the UI already renders.
+ */
+function withPredictionProbabilities(
+  result: CompleteDiagnosisResponse
+): CompleteDiagnosisResponse {
+  const diagnosis = result?.diagnosis as
+    | (CompleteDiagnosisResponse['diagnosis'] & {
+        top_predictions?: TopPrediction[];
+        prediction?: CompleteDiagnosisResponse['diagnosis']['prediction'] & {
+          top_predictions?: TopPrediction[];
+        };
+      })
+    | undefined;
+
+  const prediction = diagnosis?.prediction;
+
+  if (!prediction || prediction.probabilities) {
+    return result;
+  }
+
+  const topPredictions: TopPrediction[] = [
+    ...(Array.isArray(diagnosis?.top_predictions)
+      ? diagnosis.top_predictions
+      : []),
+    ...(Array.isArray(prediction.top_predictions)
+      ? prediction.top_predictions
+      : []),
+  ];
+
+  const probabilities: Record<string, number> = {};
+
+  for (const item of topPredictions) {
+    const label = item?.display_name || item?.class_name;
+    const confidence = item?.confidence;
+
+    if (
+      typeof label === 'string' &&
+      label &&
+      typeof confidence === 'number' &&
+      Number.isFinite(confidence)
+    ) {
+      probabilities[label] = confidence;
+    }
+  }
+
+  if (Object.keys(probabilities).length === 0) {
+    return result;
+  }
+
+  return {
+    ...result,
+    diagnosis: {
+      ...result.diagnosis,
+      prediction: { ...prediction, probabilities },
+    },
+  } as CompleteDiagnosisResponse;
+}
+
 export const diagnosisService = {
   async isBackendAvailable(): Promise<boolean> {
     try {
@@ -49,7 +117,7 @@ export const diagnosisService = {
     const response = res?.data ?? res;
     const result = response?.result ?? response;
     if (result && ('diagnosis' in result || 'advisory' in result || 'database' in result)) {
-      return result as CompleteDiagnosisResponse;
+      return withPredictionProbabilities(result as CompleteDiagnosisResponse);
     }
 
     return {

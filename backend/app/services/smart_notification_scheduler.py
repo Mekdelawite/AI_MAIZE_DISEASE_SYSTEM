@@ -12,6 +12,8 @@ import time
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
+from sqlalchemy import inspect
+
 from backend.app.extensions import db
 from backend.app.models import FarmerProfile, SMSRecord, User
 from backend.app.services.crop_calendar_notification_service import CropCalendarNotificationService
@@ -21,6 +23,21 @@ from backend.app.services.web_push_service import WebPushService
 _SCHEDULER_LOCK_ID = 824_510_275
 _started_apps: set[int] = set()
 _guard = threading.Lock()
+_schema_warning_apps: set[int] = set()
+
+
+def _missing_scheduler_schema(connection) -> list[str]:
+    inspector = inspect(connection)
+    missing = []
+    for table in ("farmer_profiles", "extension_agents"):
+        if not inspector.has_table(table) or "kebele_id" not in {column["name"] for column in inspector.get_columns(table)}:
+            missing.append(f"{table}.kebele_id")
+    if not inspector.has_table("geography_kebeles"):
+        missing.append("geography_kebeles table")
+    for table in ("farmer_push_subscriptions", "farmer_push_deliveries"):
+        if not inspector.has_table(table):
+            missing.append(f"{table} table")
+    return missing
 
 
 def deliver_deferred_urgent_sms() -> int:
@@ -85,6 +102,26 @@ def start_smart_notification_scheduler(app) -> None:
                         time.sleep(30)
                         continue
                     app.logger.info("This worker is the smart notification scheduler leader.")
+                    missing_schema = _missing_scheduler_schema(connection)
+                    if missing_schema:
+                        with _guard:
+                            should_warn = id(app) not in _schema_warning_apps
+                            _schema_warning_apps.add(id(app))
+                        if should_warn:
+                            app.logger.warning(
+                                "Smart notification scheduler is waiting for the Kebele migration; missing %s. "
+                                "Apply the development schema migration chain through 20261116_webpush_schema before scheduled farmer queries run.",
+                                ", ".join(missing_schema),
+                            )
+                        connection.close()
+                        connection = None
+                        time.sleep(15 * 60)
+                        continue
+                    with _guard:
+                        schema_was_missing = id(app) in _schema_warning_apps
+                        _schema_warning_apps.discard(id(app))
+                    if schema_was_missing:
+                        app.logger.info("Kebele columns are present; smart notification scheduler resumed.")
                     last_weather_day = None
                     while True:
                         try:

@@ -4,23 +4,19 @@ import { EmptyState, ErrorState, LoadingSkeleton } from '../components/common/Fe
 import { AppShell } from '../components/layout/AppShell';
 import { useApp } from '../context/AppContext';
 import {
-  AdminGeographyOption,
   CreateExtensionAgentPayload,
   ExtensionAgentRecord,
   adminService,
 } from '../services/adminService';
 import { formatDateTime } from '../utils/media';
-
-type GeographySelection = {
-  region_id: string;
-  zone_id: string;
-  woreda_id: string;
-};
+import { GeographySelectors as SharedGeographySelectors, type GeographySelection } from '../components/common/GeographySelectors';
 
 type AssignmentHistoryItem = {
   id: number;
   previous_woreda?: string | null;
   new_woreda: string;
+  previous_kebele?: string | null;
+  new_kebele?: string | null;
   changed_by_admin?: string | null;
   changed_at: string;
 };
@@ -29,157 +25,11 @@ const EMPTY_ASSIGNMENT: GeographySelection = {
   region_id: '',
   zone_id: '',
   woreda_id: '',
+  kebele_id: '',
 };
 
 const inputClass =
   'w-full px-3 py-2 text-sm rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-900';
-
-function GeographySelectors({
-  value,
-  onChange,
-  required = true,
-}: {
-  value: GeographySelection;
-  onChange: (selection: GeographySelection) => void;
-  required?: boolean;
-}) {
-  const [regions, setRegions] = useState<AdminGeographyOption[]>([]);
-  const [zones, setZones] = useState<AdminGeographyOption[]>([]);
-  const [woredas, setWoredas] = useState<AdminGeographyOption[]>([]);
-  const [loadingRegions, setLoadingRegions] = useState(true);
-  const [loadingZones, setLoadingZones] = useState(false);
-  const [loadingWoredas, setLoadingWoredas] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    let active = true;
-    adminService.getExtensionAgentGeography('regions')
-      .then((items) => {
-        if (active) setRegions(items);
-      })
-      .catch((cause: unknown) => {
-        if (active) setError(cause instanceof Error ? cause.message : 'Unable to load regions.');
-      })
-      .finally(() => {
-        if (active) setLoadingRegions(false);
-      });
-    return () => {
-      active = false;
-    };
-  }, []);
-
-  useEffect(() => {
-    let active = true;
-    if (!value.region_id) {
-      setZones([]);
-      setWoredas([]);
-      return () => {
-        active = false;
-      };
-    }
-
-    setLoadingZones(true);
-    setError(null);
-    adminService.getExtensionAgentGeography('zones', value.region_id)
-      .then((items) => {
-        if (active) setZones(items);
-      })
-      .catch((cause: unknown) => {
-        if (active) setError(cause instanceof Error ? cause.message : 'Unable to load zones.');
-      })
-      .finally(() => {
-        if (active) setLoadingZones(false);
-      });
-    return () => {
-      active = false;
-    };
-  }, [value.region_id]);
-
-  useEffect(() => {
-    let active = true;
-    if (!value.zone_id) {
-      setWoredas([]);
-      return () => {
-        active = false;
-      };
-    }
-
-    setLoadingWoredas(true);
-    setError(null);
-    adminService.getExtensionAgentGeography('woredas', value.zone_id)
-      .then((items) => {
-        if (active) setWoredas(items);
-      })
-      .catch((cause: unknown) => {
-        if (active) setError(cause instanceof Error ? cause.message : 'Unable to load woredas.');
-      })
-      .finally(() => {
-        if (active) setLoadingWoredas(false);
-      });
-    return () => {
-      active = false;
-    };
-  }, [value.zone_id]);
-
-  return (
-    <div className="space-y-3">
-      {error && <p className="text-xs text-red-700 dark:text-red-300" role="alert">{error}</p>}
-      <label className="block text-xs font-medium text-stone-700 dark:text-stone-300">
-        Region *
-        <select
-          required={required}
-          value={value.region_id}
-          onChange={(event) => onChange({
-            region_id: event.target.value,
-            zone_id: '',
-            woreda_id: '',
-          })}
-          disabled={loadingRegions}
-          className={`${inputClass} mt-1`}
-        >
-          <option value="">{loadingRegions ? 'Loading regions...' : 'Select region'}</option>
-          {regions.map((region) => (
-            <option key={region.id} value={region.id}>{region.name_en}</option>
-          ))}
-        </select>
-      </label>
-      <label className="block text-xs font-medium text-stone-700 dark:text-stone-300">
-        Zone *
-        <select
-          required={required}
-          value={value.zone_id}
-          onChange={(event) => onChange({
-            ...value,
-            zone_id: event.target.value,
-            woreda_id: '',
-          })}
-          disabled={!value.region_id || loadingZones}
-          className={`${inputClass} mt-1`}
-        >
-          <option value="">{loadingZones ? 'Loading zones...' : 'Select zone'}</option>
-          {zones.map((zone) => (
-            <option key={zone.id} value={zone.id}>{zone.name_en}</option>
-          ))}
-        </select>
-      </label>
-      <label className="block text-xs font-medium text-stone-700 dark:text-stone-300">
-        Woreda *
-        <select
-          required={required}
-          value={value.woreda_id}
-          onChange={(event) => onChange({ ...value, woreda_id: event.target.value })}
-          disabled={!value.zone_id || loadingWoredas}
-          className={`${inputClass} mt-1`}
-        >
-          <option value="">{loadingWoredas ? 'Loading woredas...' : 'Select one woreda'}</option>
-          {woredas.map((woreda) => (
-            <option key={woreda.id} value={woreda.id}>{woreda.name_en}</option>
-          ))}
-        </select>
-      </label>
-    </div>
-  );
-}
 
 function StatusBadge({ children, tone }: { children: React.ReactNode; tone: 'green' | 'amber' | 'red' | 'stone' }) {
   const colors = {
@@ -192,7 +42,7 @@ function StatusBadge({ children, tone }: { children: React.ReactNode; tone: 'gre
 }
 
 export const ExtensionAgentManagementPage: React.FC = () => {
-  const { t, notify } = useApp();
+  const { t, notify, language } = useApp();
   const [agents, setAgents] = useState<ExtensionAgentRecord[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -219,6 +69,7 @@ export const ExtensionAgentManagementPage: React.FC = () => {
   const [professionalInfoVerified, setProfessionalInfoVerified] = useState(false);
   const [preferredLanguage, setPreferredLanguage] = useState<'en' | 'am'>('en');
   const [createAssignment, setCreateAssignment] = useState<GeographySelection>(EMPTY_ASSIGNMENT);
+  const [createKebeleName, setCreateKebeleName] = useState('');
   const [creating, setCreating] = useState(false);
 
   const [detailsAgent, setDetailsAgent] = useState<ExtensionAgentRecord | null>(null);
@@ -268,6 +119,7 @@ export const ExtensionAgentManagementPage: React.FC = () => {
     setProfessionalInfoVerified(false);
     setPreferredLanguage('en');
     setCreateAssignment(EMPTY_ASSIGNMENT);
+    setCreateKebeleName('');
   };
 
   const handleCreateAgent = async (event: React.FormEvent) => {
@@ -276,8 +128,14 @@ export const ExtensionAgentManagementPage: React.FC = () => {
       notify('Confirm that the official professional information has been verified.', 'warning');
       return;
     }
-    if (!createAssignment.region_id || !createAssignment.zone_id || !createAssignment.woreda_id) {
-      notify('Select exactly one region, zone, and woreda.', 'warning');
+    if (!createAssignment.region_id || !createAssignment.zone_id || !createAssignment.woreda_id || !createAssignment.kebele_id) {
+      notify('Select a Region, Zone, and Woreda, then enter the agent’s Kebele name.', 'warning');
+      return;
+    }
+
+    const isManualKebele = createAssignment.kebele_id === '__manual__';
+    if (isManualKebele && createKebeleName.trim().length < 2) {
+      notify('Enter the agent’s Kebele name.', 'warning');
       return;
     }
 
@@ -290,6 +148,13 @@ export const ExtensionAgentManagementPage: React.FC = () => {
       region_id: createAssignment.region_id,
       zone_id: createAssignment.zone_id,
       woreda_id: createAssignment.woreda_id,
+      ...(isManualKebele
+        ? {
+            kebele: createKebeleName.trim(),
+            create_kebele: true,
+            verify_new_kebele: true,
+          }
+        : { kebele_id: createAssignment.kebele_id }),
       verification_method: verificationMethod,
       professional_info_verified: true,
       preferred_language: preferredLanguage,
@@ -398,12 +263,13 @@ export const ExtensionAgentManagementPage: React.FC = () => {
       region_id: agent.region_id || '',
       zone_id: agent.zone_id || '',
       woreda_id: agent.woreda_id || '',
+      kebele_id: agent.kebele_id || '',
     });
   };
 
   const handleTransfer = async (event: React.FormEvent) => {
     event.preventDefault();
-    if (!transferAgent || !transferAssignment.region_id || !transferAssignment.zone_id || !transferAssignment.woreda_id) {
+    if (!transferAgent || !transferAssignment.region_id || !transferAssignment.zone_id || !transferAssignment.woreda_id || !transferAssignment.kebele_id) {
       notify('Select a complete region, zone, and woreda assignment.', 'warning');
       return;
     }
@@ -411,7 +277,7 @@ export const ExtensionAgentManagementPage: React.FC = () => {
     setTransferring(true);
     try {
       await adminService.transferExtensionAgent(transferAgent.agent_id, transferAssignment);
-      notify('Woreda assignment transferred and history recorded.', 'success');
+      notify('Kebele assignment transferred and history recorded.', 'success');
       setTransferAgent(null);
       await loadAgents();
     } catch (cause: unknown) {
@@ -537,7 +403,7 @@ export const ExtensionAgentManagementPage: React.FC = () => {
                       <div>{agent.organization || '—'}</div>
                     </td>
                     <td className="py-3 px-4 text-xs text-stone-600 dark:text-stone-400">
-                      {[agent.region, agent.zone, agent.woreda].filter(Boolean).join(' / ') || 'Unassigned'}
+                      {[agent.region, agent.zone, agent.woreda, agent.kebele].filter(Boolean).join(' / ') || 'Unassigned'}
                     </td>
                     <td className="py-3 px-4">
                       {agent.professional_info_verified ? (
@@ -653,7 +519,36 @@ export const ExtensionAgentManagementPage: React.FC = () => {
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
-                <GeographySelectors value={createAssignment} onChange={setCreateAssignment} />
+                <div className="space-y-3">
+                  <SharedGeographySelectors
+                    value={createAssignment}
+                    onChange={(selection) => {
+                      if (selection.woreda_id !== createAssignment.woreda_id) setCreateKebeleName('');
+                      setCreateAssignment(selection);
+                    }}
+                    language={language}
+                    includeKebele
+                    manualKebele
+                    manualName={createKebeleName}
+                    onManualNameChange={setCreateKebeleName}
+                  />
+                  <label className="block text-xs font-medium text-stone-700 dark:text-stone-300">
+                    Kebele *
+                    <input
+                      required
+                      type="text"
+                      maxLength={50}
+                      value={createKebeleName}
+                      onChange={(event) => setCreateKebeleName(event.target.value)}
+                      disabled={!createAssignment.woreda_id || creating}
+                      placeholder="Type the assigned Kebele name"
+                      className={`${inputClass} mt-1`}
+                    />
+                    <span className="mt-1 block text-[11px] font-normal text-stone-500">
+                      The Kebele will be recorded under the selected Woreda for future farmer registration.
+                    </span>
+                  </label>
+                </div>
                 <div className="space-y-4">
                   <label className="block text-xs font-medium text-stone-700 dark:text-stone-300">
                     Verification method *
@@ -708,7 +603,7 @@ export const ExtensionAgentManagementPage: React.FC = () => {
               <div><dt className="text-stone-500">Email</dt><dd className="font-medium break-all">{detailsAgent.email || '—'}</dd></div>
               <div><dt className="text-stone-500">Phone</dt><dd className="font-medium">{detailsAgent.phone_number}</dd></div>
               <div><dt className="text-stone-500">Organization</dt><dd className="font-medium">{detailsAgent.organization || '—'}</dd></div>
-              <div><dt className="text-stone-500">Assignment</dt><dd className="font-medium">{[detailsAgent.region, detailsAgent.zone, detailsAgent.woreda].filter(Boolean).join(' / ') || '—'}</dd></div>
+              <div><dt className="text-stone-500">Assignment</dt><dd className="font-medium">{[detailsAgent.region, detailsAgent.zone, detailsAgent.woreda, detailsAgent.kebele].filter(Boolean).join(' / ') || '—'}</dd></div>
               <div>
                 <dt className="text-stone-500">Professional verification</dt>
                 <dd className="font-medium">
@@ -726,7 +621,7 @@ export const ExtensionAgentManagementPage: React.FC = () => {
               <ol className="space-y-3">
                 {assignmentHistory.map((item) => (
                   <li key={item.id} className="rounded-lg border border-stone-200 dark:border-stone-700 p-3 text-xs">
-                    <div className="font-medium">{item.previous_woreda || 'Initial assignment'} → {item.new_woreda}</div>
+                <div className="font-medium">{item.previous_kebele ? `${item.previous_woreda} / ${item.previous_kebele}` : 'Initial assignment'} → {item.new_woreda}{item.new_kebele ? ` / ${item.new_kebele}` : ''}</div>
                     <div className="mt-1 text-stone-500">{item.changed_by_admin || 'System import'} · {formatDateTime(item.changed_at)}</div>
                   </li>
                 ))}
@@ -746,8 +641,8 @@ export const ExtensionAgentManagementPage: React.FC = () => {
               </div>
               <button type="button" onClick={() => setTransferAgent(null)} aria-label="Close transfer"><X className="w-4 h-4" /></button>
             </div>
-            <GeographySelectors value={transferAssignment} onChange={setTransferAssignment} />
-            <p className="text-xs text-stone-500">The new woreda takes effect immediately. The previous assignment will remain in history.</p>
+                <SharedGeographySelectors value={transferAssignment} onChange={setTransferAssignment} language={language} />
+            <p className="text-xs text-stone-500">The new Kebele takes effect immediately. The previous assignment will remain in history.</p>
             <div className="flex justify-end gap-3">
               <button type="button" onClick={() => setTransferAgent(null)} className="px-4 py-2 text-xs bg-stone-100 dark:bg-stone-800 rounded-lg">{t('cancel')}</button>
               <button type="submit" disabled={transferring} className="px-4 py-2 text-xs text-white bg-emerald-900 rounded-lg disabled:opacity-50">

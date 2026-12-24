@@ -26,6 +26,7 @@ const DiagnosisHistoryPage = lazy(() => import('./pages/DiagnosisHistoryPage').t
 const DiagnosisPage = lazy(() => import('./pages/DiagnosisPage'));
 const DiagnosisResultPage = lazy(() => import('./pages/DiagnosisResultPage').then((page) => ({ default: page.DiagnosisResultPage })));
 const DiscussionPage = lazy(() => import('./pages/DiscussionPage').then((page) => ({ default: page.DiscussionPage })));
+const PrivateMessagesPage = lazy(() => import('./pages/PrivateMessagesPage').then((page) => ({ default: page.PrivateMessagesPage })));
 const ExtensionAgentManagementPage = lazy(() => import('./pages/ExtensionAgentManagementPage').then((page) => ({ default: page.ExtensionAgentManagementPage })));
 const ExtensionAgentActivationPage = lazy(() => import('./pages/ExtensionAgentActivationPage').then((page) => ({ default: page.ExtensionAgentActivationPage })));
 const ExtensionCasesPage = lazy(() => import('./pages/ExtensionCasesPage').then((page) => ({ default: page.ExtensionCasesPage })));
@@ -35,6 +36,7 @@ const ExtensionMapPage = lazy(() => import('./pages/ExtensionMapPage').then((pag
 const FarmerDashboardPage = lazy(() => import('./pages/FarmerDashboardPage').then((page) => ({ default: page.FarmerDashboardPage })));
 const FarmerManagementPage = lazy(() => import('./pages/FarmerManagementPage').then((page) => ({ default: page.FarmerManagementPage })));
 const LandingPage = lazy(() => import('./pages/LandingPage').then((page) => ({ default: page.LandingPage })));
+const KebeleRequestsPage = lazy(() => import('./pages/KebeleRequestsPage').then((page) => ({ default: page.KebeleRequestsPage })));
 const LoginPage = lazy(() => import('./pages/LoginPage').then((page) => ({ default: page.LoginPage })));
 const NotFoundPage = lazy(() => import('./pages/NotFoundPage').then((page) => ({ default: page.NotFoundPage })));
 const OutbreakManagementPage = lazy(() => import('./pages/OutbreakManagementPage').then((page) => ({ default: page.OutbreakManagementPage })));
@@ -323,6 +325,7 @@ export default function App() {
                 </ProtectedRoute>
               }
             />
+            <Route path="/messages" element={<ProtectedRoute allowedRoles={['farmer', 'extension_agent']}><PrivateMessagesPage /></ProtectedRoute>} />
 
             {/* Extension-Agent Workspace Routes */}
             <Route
@@ -407,6 +410,7 @@ export default function App() {
                 </ProtectedRoute>
               }
             />
+            <Route path="/admin/kebele-requests" element={<ProtectedRoute allowedRoles={['admin']}><KebeleRequestsPage /></ProtectedRoute>} />
             <Route
               path="/admin/outbreaks/sms"
               element={<ProtectedRoute allowedRoles={['extension_agent', 'admin']}><OutbreakSmsPage /></ProtectedRoute>}

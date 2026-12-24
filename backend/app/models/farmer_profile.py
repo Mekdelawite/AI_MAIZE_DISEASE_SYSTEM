@@ -25,6 +25,7 @@ Relationship:
 from __future__ import annotations
 
 from backend.app.extensions import db
+from backend.app.models.administrative_division import GeographyKebele
 from sqlalchemy.dialects.postgresql import JSONB
 
 
@@ -72,6 +73,14 @@ class FarmerProfile(db.Model):
         nullable=True,
     )
 
+    # Nullable for historical profiles. New registrations require a valid ID.
+    kebele_id = db.Column(
+        db.String(32),
+        db.ForeignKey("geography_kebeles.id", name="fk_farmer_profiles_kebele_id", ondelete="RESTRICT"),
+        nullable=True,
+        index=True,
+    )
+
     latitude = db.Column(
         db.Numeric(9, 6),
         nullable=True,
@@ -115,6 +124,8 @@ class FarmerProfile(db.Model):
             uselist=False,
         ),
     )
+
+    kebele_record = db.relationship("GeographyKebele", foreign_keys=[kebele_id])
 
     # =====================================================
     # REPRESENTATION

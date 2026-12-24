@@ -286,6 +286,19 @@ class Config:
         / "uploads"
     )
 
+    PRIVATE_MESSAGE_MAX_ATTACHMENT_BYTES = int(
+        os.getenv("PRIVATE_MESSAGE_MAX_ATTACHMENT_BYTES", str(25 * 1024 * 1024))
+    )
+    COMMUNITY_ATTACHMENT_MAX_BYTES = int(
+        os.getenv("COMMUNITY_ATTACHMENT_MAX_BYTES", str(20 * 1024 * 1024))
+    )
+    # Allow multipart framing in addition to the per-feature validated payload limits.
+    MAX_CONTENT_LENGTH = max(
+        5 * 1024 * 1024,
+        PRIVATE_MESSAGE_MAX_ATTACHMENT_BYTES,
+        COMMUNITY_ATTACHMENT_MAX_BYTES,
+    ) + 1024 * 1024
+
 
 class DevelopmentConfig(Config):
     """

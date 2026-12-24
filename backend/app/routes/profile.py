@@ -35,6 +35,7 @@ from flask_jwt_extended import get_jwt_identity, jwt_required
 
 from backend.app.extensions import db
 from backend.app.models.farmer_profile import FarmerProfile
+from backend.app.models.administrative_division import GeographyKebele
 from backend.app.models.user import User
 from backend.app.models.diagnosis_record import DiagnosisRecord
 from backend.app.models.advisory_record import AdvisoryRecord
@@ -206,6 +207,7 @@ def _serialize_farmer_profile(
         "region": farmer_profile.region,
         "woreda": farmer_profile.woreda,
         "kebele": farmer_profile.kebele,
+        "kebele_id": farmer_profile.kebele_id,
         "latitude": (
             float(farmer_profile.latitude)
             if farmer_profile.latitude is not None
@@ -372,6 +374,7 @@ def update_profile():
         "region",
         "woreda",
         "kebele",
+        "kebele_id",
         "latitude",
         "longitude",
         "sms_opt_in",
@@ -524,6 +527,7 @@ def update_profile():
         "region",
         "woreda",
         "kebele",
+        "kebele_id",
         "latitude",
         "longitude",
         "sms_opt_in",
@@ -819,6 +823,42 @@ def update_profile():
                     ), 400
 
             farmer_profile.kebele = kebele
+
+        # A canonical Kebele ID is accepted for profile updates. Legacy text-only
+        # edits remain supported, but a changed label clears a stale geography ID.
+        if "kebele_id" in data:
+            kebele_id = data.get("kebele_id")
+            selected_kebele = (
+                db.session.get(GeographyKebele, kebele_id.strip())
+                if isinstance(kebele_id, str) and kebele_id.strip()
+                else None
+            )
+            if selected_kebele is None:
+                return jsonify({"success": False, "error": {"code": "INVALID_KEBELE_ID", "message": "Select a valid Kebele."}}), 400
+            selected_woreda = selected_kebele.woreda
+            if (
+                selected_woreda is None
+                or selected_woreda.name_en != farmer_profile.woreda
+                or selected_woreda.zone.region.name_en != farmer_profile.region
+            ):
+                return jsonify({"success": False, "error": {"code": "INVALID_KEBELE_HIERARCHY", "message": "The selected Kebele does not belong to the farmer's Region and Woreda."}}), 400
+            if "kebele" in data and farmer_profile.kebele != selected_kebele.name_en:
+                return jsonify({"success": False, "error": {"code": "INVALID_KEBELE_NAME", "message": "Kebele name does not match the selected database record."}}), 400
+            farmer_profile.kebele_id = selected_kebele.id
+            farmer_profile.kebele = selected_kebele.name_en
+        elif "kebele" in data and farmer_profile.kebele_id:
+            linked_kebele = db.session.get(GeographyKebele, farmer_profile.kebele_id)
+            if linked_kebele is None or farmer_profile.kebele != linked_kebele.name_en:
+                farmer_profile.kebele_id = None
+
+        if farmer_profile.kebele_id:
+            linked_kebele = db.session.get(GeographyKebele, farmer_profile.kebele_id)
+            if (
+                linked_kebele is None
+                or linked_kebele.woreda.name_en != farmer_profile.woreda
+                or linked_kebele.woreda.zone.region.name_en != farmer_profile.region
+            ):
+                farmer_profile.kebele_id = None
 
         # -------------------------------------------------
         # LATITUDE

@@ -362,6 +362,7 @@ export interface DiscussionPost {
   replies?: DiscussionReply[];
   image_path?: string | null;
   image_url?: string | null;
+  attachment?: { name: string; mime_type: string; size: number; url: string } | null;
   created_at?: string;
   updated_at?: string;
 }

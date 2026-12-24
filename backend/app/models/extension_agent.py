@@ -61,6 +61,11 @@ class ExtensionAgent(db.Model):
             ["geography_woredas.id", "geography_woredas.zone_id"],
             name="fk_extension_agent_woreda_zone",
         ),
+        db.ForeignKeyConstraint(
+            ["kebele_id", "woreda_id"],
+            ["geography_kebeles.id", "geography_kebeles.woreda_id"],
+            name="fk_extension_agent_kebele_woreda",
+        ),
         db.Index(
             "uq_extension_agents_email",
             "email",
@@ -124,6 +129,14 @@ class ExtensionAgent(db.Model):
     woreda_id = db.Column(
         db.String(32),
         db.ForeignKey("geography_woredas.id", ondelete="RESTRICT"),
+        nullable=True,
+        index=True,
+    )
+
+    # Nullable for pre-existing assignments; all new assignments require it.
+    kebele_id = db.Column(
+        db.String(32),
+        db.ForeignKey("geography_kebeles.id", name="fk_extension_agents_kebele_id", ondelete="RESTRICT"),
         nullable=True,
         index=True,
     )
@@ -208,6 +221,8 @@ class ExtensionAgent(db.Model):
         "GeographyWoreda",
         foreign_keys=[woreda_id],
     )
+
+    kebele_record = db.relationship("GeographyKebele", foreign_keys=[kebele_id])
 
     professional_info_verified_by = db.relationship(
         "User",

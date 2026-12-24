@@ -1,4 +1,4 @@
-import { apiRequest } from './api';
+import { apiDownloadBlob, apiRequest } from './api';
 import { DiscussionPost, DiscussionReply } from '../types/api';
 import { resolveMediaUrl } from '../utils/media';
 
@@ -17,6 +17,8 @@ export interface CreatePostPayload {
   post_type?: 'question' | 'advisory' | 'announcement' | 'alert';
   priority?: 'normal' | 'important' | 'urgent';
   image_path?: string | null;
+  attachment_path?: string | null;
+  attachment_name?: string | null;
 }
 
 function normalizePost(raw: any): DiscussionPost {
@@ -107,6 +109,23 @@ export const discussionService = {
     const body = new FormData();
     body.append('image', file);
     return apiRequest('/api/discussion/posts/images', { method: 'POST', body });
+  },
+
+  async getPostImage(imageUrl: string): Promise<Blob> {
+    const path = new URL(imageUrl, window.location.origin).pathname;
+    const { blob } = await apiDownloadBlob(path);
+    return blob;
+  },
+
+  async uploadAttachment(file: File): Promise<{ attachment_path: string; name: string; mime_type: string; size: number }> {
+    const body = new FormData();
+    body.append('attachment', file);
+    return apiRequest('/api/discussion/posts/attachments', { method: 'POST', body });
+  },
+
+  async getPostAttachment(url: string): Promise<{ blob: Blob; filename: string }> {
+    const path = new URL(url, window.location.origin).pathname;
+    return apiDownloadBlob(path);
   },
 
   async setLike(postId: string | number, liked: boolean): Promise<{ liked: boolean; likes_count: number }> {

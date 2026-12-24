@@ -133,7 +133,7 @@ export const AppShell: React.FC<{
   }, [effectiveRole, user?.id, user?.role]);
 
   const refreshNotificationCount = React.useCallback(async () => {
-    if (effectiveRole !== 'farmer') {
+    if (!effectiveRole) {
       setNotificationCount(0);
       return;
     }
@@ -150,7 +150,7 @@ export const AppShell: React.FC<{
   }, [effectiveRole, isOnline]);
 
   const loadNotifications = React.useCallback(async () => {
-    if (effectiveRole !== 'farmer') return;
+    if (!effectiveRole) return;
     if (!isOnline) {
       setNotifications([]);
       setNotificationCount(0);
@@ -175,7 +175,7 @@ export const AppShell: React.FC<{
   }, [effectiveRole, isOnline]);
 
   React.useEffect(() => {
-    if (effectiveRole !== 'farmer') {
+    if (!effectiveRole) {
       setNotificationCount(0);
       setNotifications([]);
       setNotificationPanelOpen(false);
@@ -191,7 +191,7 @@ export const AppShell: React.FC<{
       return;
     }
     void refreshNotificationCount();
-    const timer = window.setInterval(() => void refreshNotificationCount(), 60_000);
+    const timer = window.setInterval(() => void refreshNotificationCount(), 20_000);
     const onFocus = () => void refreshNotificationCount();
     const onVisibilityChange = () => {
       if (document.visibilityState === 'visible') void refreshNotificationCount();
@@ -218,11 +218,14 @@ export const AppShell: React.FC<{
   const handleNotificationClick = async (item: FarmerNotification) => {
     setSelectedNotificationId(item.id);
     setNotificationActionError(false);
-    if (item.is_read) return;
     try {
-      await notificationService.markNotificationRead(item.id);
+      if (!item.is_read) await notificationService.markNotificationRead(item.id);
       setNotifications((current) => current.map((row) => row.id === item.id ? { ...row, is_read: true } : row));
       await refreshNotificationCount();
+      if (item.conversation_id) {
+        setNotificationPanelOpen(false);
+        navigate(`/messages?conversation_id=${encodeURIComponent(String(item.conversation_id))}`);
+      }
     } catch {
       setNotificationActionError(true);
     }
@@ -298,6 +301,7 @@ export const AppShell: React.FC<{
     { to: '/farmer/weather', labelKey: 'navWeather', icon: CloudSun },
     { to: '/farmer/calendar', labelKey: 'navCalendar', icon: Calendar },
     { to: '/farmer/discussion', labelKey: 'navDiscussion', icon: MessageSquare },
+    { to: '/messages', labelKey: 'navMessages', icon: MessageSquare },
     { to: '/farmer/profile', labelKey: 'navProfile', icon: User },
   ];
 
@@ -306,6 +310,7 @@ export const AppShell: React.FC<{
     { to: '/extension/cases', labelKey: 'navExtCases', icon: ScanLine },
     { to: '/extension/map', labelKey: 'navExtMap', icon: MapPin },
     { to: '/farmer/discussion', labelKey: 'navDiscussion', icon: MessageSquare },
+    { to: '/messages', labelKey: 'navMessages', icon: MessageSquare },
     { to: '/admin/outbreaks', labelKey: 'navAdminOutbreaks', icon: AlertOctagon },
     { to: '/admin/reports', labelKey: 'navAdminReports', icon: FileSpreadsheet },
   ];
@@ -521,7 +526,7 @@ export const AppShell: React.FC<{
           </div>
 
           <div className="flex min-w-0 shrink-0 items-center gap-1.5 sm:gap-3">
-            {effectiveRole === 'farmer' && (
+            {effectiveRole && (
               <div className="relative">
                 <button
                   type="button"
@@ -668,7 +673,7 @@ export const AppShell: React.FC<{
           )}
         </header>
 
-        {effectiveRole === 'farmer' && (
+        {effectiveRole && (
           <div
             className="border-b border-stone-200/70 bg-white/80 px-4 py-2.5 text-xs dark:border-stone-800 dark:bg-[#101814]/80 sm:px-6 lg:hidden"
             role="status"

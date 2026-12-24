@@ -1,50 +1,17 @@
 type AdminDivision = {
   id: string;
-  name_en?: string;
-  name_local?: string;
+  name_en: string;
+  name_local?: string | null;
   parent_id?: string | null;
 };
 
-type EthiopiaAdminData = {
-  regions: AdminDivision[];
-  zones: AdminDivision[];
-  woredas: AdminDivision[];
-};
+import { apiRequest } from './api';
 
 export type WoredaOption = { value: string; label: string };
+export type GeographyOption = { id: string; value: string; label: string; parent_id?: string };
+export type LocationRegion = { id: string; name_en: string; name_local?: string | null };
 
-const DATA_URL = 'https://api.openadmindata.org/api/v1/et';
-let adminDataPromise: Promise<EthiopiaAdminData> | null = null;
-
-async function getLevel(level: 'region' | 'zone' | 'woreda'): Promise<AdminDivision[]> {
-  const response = await fetch(`${DATA_URL}/${level}.json`);
-  if (!response.ok) {
-    throw new Error(`Could not load Ethiopia ${level} data (HTTP ${response.status}).`);
-  }
-  const payload: any = await response.json();
-  const records = payload?.entities ?? payload?.data?.[level] ?? payload?.[level] ?? payload?.data ?? payload;
-  if (!Array.isArray(records)) {
-    throw new Error(`The Ethiopia ${level} list is unavailable.`);
-  }
-  return records;
-}
-
-function loadEthiopiaAdminData(): Promise<EthiopiaAdminData> {
-  if (!adminDataPromise) {
-    adminDataPromise = Promise.all([
-      getLevel('region'),
-      getLevel('zone'),
-      getLevel('woreda'),
-    ]).then(([regions, zones, woredas]) => ({ regions, zones, woredas }))
-      .catch((error) => {
-        adminDataPromise = null;
-        throw error;
-      });
-  }
-  return adminDataPromise;
-}
-
-const normalize = (value: string) => value.trim().toLocaleLowerCase().replace(/[^a-z0-9]+/g, '');
+const geographyRequests = new Map<string, Promise<AdminDivision[]>>();
 
 // Open Admin Data's woreda names are mostly written in Latin characters, even
 // in its `name_local` field. Provide a readable Amharic-script rendering for
@@ -93,31 +60,47 @@ function toAmharicScript(name: string): string {
 }
 
 export const locationService = {
-  async getWoredasForRegion(regionName: string, language: 'en' | 'am' = 'en'): Promise<WoredaOption[]> {
-    const { regions, zones, woredas } = await loadEthiopiaAdminData();
-    const region = regions.find((entry) => normalize(entry.name_en || '') === normalize(regionName));
-    if (!region) {
-      throw new Error(`No Woreda list found for ${regionName}.`);
+  async getDatabaseLevel(level: 'regions' | 'zones' | 'woredas' | 'kebeles', parentId?: string): Promise<AdminDivision[]> {
+    if (level !== 'regions' && !parentId) throw new Error(`A parent ID is required to load ${level}.`);
+    const key = `${level}:${parentId ?? ''}`;
+    let request = geographyRequests.get(key);
+    if (!request) {
+      request = apiRequest<AdminDivision[]>('/api/auth/geography', {
+        method: 'GET',
+        params: { level, parent_id: parentId },
+        skipAuth: true,
+      }).catch((error: unknown) => {
+        geographyRequests.delete(key);
+        throw error;
+      });
+      geographyRequests.set(key, request);
     }
-
-    const zoneIds = new Set(
-      zones
-        .filter((zone) => String(zone.parent_id ?? '') === String(region.id))
-        .map((zone) => String(zone.id)),
-    );
-    const options = woredas
-      .filter((woreda) => zoneIds.has(String(woreda.parent_id ?? '')))
-      .map((woreda) => {
-        const value = (woreda.name_en || woreda.name_local || '').trim();
-        const localName = (woreda.name_local || '').trim();
-        const hasAmharicScript = /[\u1200-\u137F]/.test(localName);
-        const label = language === 'am'
-          ? hasAmharicScript ? localName : `${toAmharicScript(value)} (${value})`
-          : (woreda.name_en || localName || '').trim();
-        return { value, label };
-      })
-      .filter((option) => option.value && option.label);
-    return [...new Map(options.map((option) => [option.value, option])).values()]
-      .sort((a, b) => a.label.localeCompare(b.label));
+    return request;
+  },
+  toOptions(items: AdminDivision[], language: 'en' | 'am', transliterate = false): GeographyOption[] {
+    return items.map((item) => {
+      const value = item.name_en.trim();
+      const localName = item.name_local?.trim() || '';
+      const label = language !== 'am'
+        ? value
+        : localName && /[\u1200-\u137F]/.test(localName)
+          ? localName
+          : transliterate
+            ? `${toAmharicScript(value)} (${value})`
+            : value;
+      return { id: item.id, value, label, ...(item.parent_id ? { parent_id: item.parent_id } : {}) };
+    }).filter((item) => item.id && item.value).sort((a, b) => a.label.localeCompare(b.label));
+  },
+  async getRegions(language: 'en' | 'am' = 'en'): Promise<GeographyOption[]> {
+    return this.toOptions(await this.getDatabaseLevel('regions'), language);
+  },
+  async getZones(regionId: string, language: 'en' | 'am' = 'en'): Promise<GeographyOption[]> {
+    return this.toOptions(await this.getDatabaseLevel('zones', regionId), language);
+  },
+  async getWoredas(zoneId: string, language: 'en' | 'am' = 'en'): Promise<GeographyOption[]> {
+    return this.toOptions(await this.getDatabaseLevel('woredas', zoneId), language, true);
+  },
+  async getKebeles(woredaId: string, language: 'en' | 'am' = 'en'): Promise<GeographyOption[]> {
+    return this.toOptions(await this.getDatabaseLevel('kebeles', woredaId), language, true);
   },
 };

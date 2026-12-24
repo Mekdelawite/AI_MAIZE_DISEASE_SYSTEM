@@ -157,6 +157,7 @@ def _get_authenticated_agent():
         or not agent_profile.region_id
         or not agent_profile.zone_id
         or not agent_profile.woreda_id
+        or not agent_profile.kebele_id
     ):
         return None, None
 
@@ -227,7 +228,7 @@ def _diagnosis_is_in_agent_area(
     agent_woreda = (
         agent_profile.woreda or ""
     ).strip()
-    if not agent_region or not agent_woreda:
+    if not agent_region or not agent_woreda or not agent_profile.kebele_id:
         return False
 
     if not farmer_region:
@@ -245,7 +246,11 @@ def _diagnosis_is_in_agent_area(
         farmer_profile.woreda or ""
     ).strip()
 
-    if not farmer_woreda or agent_woreda != farmer_woreda:
+    if (
+        not farmer_woreda
+        or agent_woreda != farmer_woreda
+        or farmer_profile.kebele_id != agent_profile.kebele_id
+    ):
         return False
 
     return True
@@ -282,13 +287,12 @@ def _get_assigned_diagnosis(
         not agent_profile.region_id
         or not agent_profile.zone_id
         or not agent_profile.woreda_id
+        or not agent_profile.kebele_id
         or not agent_profile.woreda
     ):
         return None
 
-    query = query.filter(
-        FarmerProfile.woreda == agent_profile.woreda
-    )
+    query = query.filter(FarmerProfile.kebele_id == agent_profile.kebele_id)
 
     return query.first()
 
@@ -751,9 +755,7 @@ def get_diagnoses():
         # WOREDA RESTRICTION
         # =================================================
 
-        query = query.filter(
-            FarmerProfile.woreda == agent_woreda
-        )
+        query = query.filter(FarmerProfile.kebele_id == agent_profile.kebele_id)
 
         # =================================================
         # DISEASE FILTER
@@ -1125,9 +1127,7 @@ def get_regional_dashboard():
         # WOREDA RESTRICTION
         # =================================================
 
-        query = query.filter(
-            FarmerProfile.woreda == agent_woreda
-        )
+        query = query.filter(FarmerProfile.kebele_id == agent_profile.kebele_id)
 
         # =================================================
         # LOAD DIAGNOSES
@@ -1547,9 +1547,7 @@ def get_geo_diseases():
         # WOREDA RESTRICTION
         # =================================================
 
-        query = query.filter(
-            FarmerProfile.woreda == agent_woreda
-        )
+        query = query.filter(FarmerProfile.kebele_id == agent_profile.kebele_id)
 
         # =================================================
         # DISEASE FILTER

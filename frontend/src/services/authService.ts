@@ -13,6 +13,8 @@ export interface RegisterPayload {
   password: string;
   region: string;
   woreda: string;
+  woreda_id: string;
+  kebele_id?: string;
   kebele?: string;
   preferred_language?: 'en' | 'am';
   latitude?: number;
@@ -102,12 +104,17 @@ export const authService = {
       password: payload.password,
       region: payload.region.trim(),
       woreda: payload.woreda.trim(),
+      woreda_id: payload.woreda_id,
       preferred_language: payload.preferred_language || 'en',
       sms_opt_in: Boolean(payload.sms_opt_in),
     };
 
     if (payload.kebele?.trim()) {
       cleanBody.kebele = payload.kebele.trim();
+    }
+
+    if (payload.kebele_id?.trim()) {
+      cleanBody.kebele_id = payload.kebele_id.trim();
     }
 
     if (

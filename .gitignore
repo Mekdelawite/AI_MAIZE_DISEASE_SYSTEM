@@ -79,6 +79,41 @@ Thumbs.db
 /database/
 # Local project backups
 /backups/
+gfdfdfgdf/backend/backups/
 
 # Keep only the active disease model in Git
 ml_model/models/final_model.h5
+# VS Code
+.vscode/
+
+# Defence preparation
+MAIZECARE_DEFENSE_PREPARATION/
+MAIZECARE_DEFENSE_PREPARATION.zip
+
+# Temporary files
+/folder_structure.txt
+/frontend/1.txt
+/ml_model_files.txt
+/on
+/tash list
+/tatus --short
+
+# Local backup files
+*.validity-backup
+
+# Database connection credentials
+*.env
+*.env.*
+!.env.example
+!.env.*.example
+
+# ML training artifacts
+/ml_model/validity_classifier/artifacts/
+# Local diagnostic and administrative scripts
+/check_agents.py
+/delete_agents.py
+/backend/alembic/initial_production_schema_review_backup.py
+
+# Local image review outputs
+/ml_model/validity_classifier/coco_review.jpg
+/ml_model/validity_classifier/coco_sample_review.jpg
