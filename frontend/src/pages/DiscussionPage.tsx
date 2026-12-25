@@ -98,7 +98,7 @@ const PostAttachment: React.FC<{ attachment: NonNullable<DiscussionPost['attachm
 };
 
 export const DiscussionPage: React.FC = () => {
-  const { t, notify } = useApp();
+  const { t, notify, isOnline, language } = useApp();
   const { user, effectiveRole } = useAuth();
   const imageInputRef = useRef<HTMLInputElement>(null);
   const attachmentInputRef = useRef<HTMLInputElement>(null);
@@ -140,6 +140,11 @@ export const DiscussionPage: React.FC = () => {
   const loadPosts = useCallback(async () => {
     setLoading(true);
     setError(null);
+    if (!isOnline) {
+      setLoading(false);
+      setError('Internet connection required.');
+      return;
+    }
     try {
       const result = await discussionService.getPosts({
         search: search || undefined,
@@ -156,7 +161,7 @@ export const DiscussionPage: React.FC = () => {
     } finally {
       setLoading(false);
     }
-  }, [search, postType, priority, page, myPosts]);
+  }, [isOnline, search, postType, priority, page, myPosts]);
 
   useEffect(() => { void loadPosts(); }, [loadPosts]);
   useEffect(() => () => {
@@ -409,6 +414,19 @@ export const DiscussionPage: React.FC = () => {
   return (
     <AppShell title={t('navDiscussion')} subtitle={t('communityComposerHint')}>
       <div className="grid grid-cols-1 gap-5 xl:grid-cols-12">
+        <nav className="flex gap-2 overflow-x-auto pb-1 md:hidden" aria-label={language === 'am' ? 'የማህበረሰብ ማጣሪያዎች' : 'Community filters'}>
+          <button type="button" onClick={() => { setMyPosts(false); setPage(1); }} className={`shrink-0 rounded-full px-4 py-2 text-xs font-semibold ${!myPosts ? 'bg-emerald-800 text-white' : 'border border-stone-200 bg-white text-stone-700 dark:border-stone-700 dark:bg-stone-900 dark:text-stone-300'}`}>
+            {language === 'am' ? 'ሁሉም' : 'All'}
+          </button>
+          <button type="button" onClick={() => { setMyPosts(true); setPage(1); }} className={`shrink-0 rounded-full px-4 py-2 text-xs font-semibold ${myPosts ? 'bg-emerald-800 text-white' : 'border border-stone-200 bg-white text-stone-700 dark:border-stone-700 dark:bg-stone-900 dark:text-stone-300'}`}>
+            {language === 'am' ? 'የእኔ ጥያቄዎች' : 'My Questions'}
+          </button>
+          {POST_TYPES.slice(0, 3).map((type) => (
+            <button key={type} type="button" onClick={() => { setPostType(type); setPage(1); }} className={`shrink-0 rounded-full px-4 py-2 text-xs font-semibold ${postType === type ? 'bg-emerald-800 text-white' : 'border border-stone-200 bg-white text-stone-700 dark:border-stone-700 dark:bg-stone-900 dark:text-stone-300'}`}>
+              {t(POST_TYPE_LABELS[type])}
+            </button>
+          ))}
+        </nav>
         <aside className="hidden xl:col-span-3 xl:block">
           <div className="sticky top-20 space-y-3">
             <div className="rounded-2xl border border-stone-200 bg-white p-4 dark:border-stone-800 dark:bg-[#121A16]">
@@ -509,7 +527,7 @@ export const DiscussionPage: React.FC = () => {
           </div>}
         </main>
 
-        <aside className="space-y-4 xl:col-span-3">
+        <aside className="hidden space-y-4 xl:col-span-3 xl:block">
           <section className="rounded-2xl border border-stone-200 bg-white p-4 dark:border-stone-800 dark:bg-[#121A16]">
             <h2 className="flex items-center gap-2 text-sm font-bold text-stone-900 dark:text-stone-100"><Sprout className="h-4 w-4 text-emerald-700" />{t('communityActiveDiscussions')}</h2>
             {activeDiscussions.length ? <ul className="mt-3 space-y-1">{activeDiscussions.map((post) => <li key={String(post.id)}><button type="button" onClick={() => void openPost(post)} className="w-full rounded-lg p-2 text-left hover:bg-stone-50 dark:hover:bg-stone-800"><span className="line-clamp-2 text-xs font-semibold text-stone-800 dark:text-stone-200">{post.title}</span><span className="mt-1 block text-[11px] text-stone-500">{post.likes_count ?? 0} likes · {post.replies_count ?? 0} comments</span></button></li>)}</ul> : <p className="mt-3 text-xs text-stone-500">{t('communityNoPosts')}</p>}

@@ -40,6 +40,11 @@ class ExtensionAgentActivation(db.Model):
     resend_count = db.Column(db.Integer, nullable=False, default=0, server_default="0")
     activation_token_hash = db.Column(db.String(64), nullable=True)
     activation_token_expires_at = db.Column(db.DateTime(timezone=True), nullable=True)
+    notification_status = db.Column(db.String(20), nullable=False, default="pending", server_default="pending")
+    notification_provider = db.Column(db.String(30), nullable=True)
+    notification_channel = db.Column(db.String(10), nullable=True)
+    notification_error = db.Column(db.String(200), nullable=True)
+    notification_updated_at = db.Column(db.DateTime(timezone=True), nullable=True)
     created_at = db.Column(
         db.DateTime(timezone=True),
         nullable=False,

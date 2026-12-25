@@ -41,21 +41,15 @@ const injectServiceWorkerPrecache = (): Plugin => {
         if (asset.file) criticalAssets.add(asset.file);
         asset.css?.forEach((fileName) => criticalAssets.add(fileName));
         asset.imports?.forEach((dependency) => visit(dependency, includeDynamicImports));
-        if (includeDynamicImports && key !== entryKey) {
+        if (includeDynamicImports) {
           asset.dynamicImports?.forEach((dependency) => visit(dependency, true));
         }
       };
 
-      visit(entryKey, false);
-      for (const offlineRoute of [
-        'src/pages/FarmerDashboardPage.tsx',
-        'src/pages/DiagnosisPage.tsx',
-        'src/pages/DiagnosisResultPage.tsx',
-      ]) {
-        const key = findManifestKey(offlineRoute);
-        if (!key) throw new Error(`Vite manifest is missing the offline route: ${offlineRoute}`);
-        visit(key, true);
-      }
+      // Lazy route chunks are only requested when a user opens that page.
+      // Precache the complete dynamic-import graph so navigation to any
+      // application route can still boot the React shell while offline.
+      visit(entryKey, true);
 
       const workerPath = path.join(outputDirectory, 'service-worker.js');
       const source = await readFile(workerPath, 'utf8');

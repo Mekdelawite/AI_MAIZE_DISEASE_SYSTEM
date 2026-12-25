@@ -162,8 +162,14 @@ export const ExtensionAgentManagementPage: React.FC = () => {
 
     setCreating(true);
     try {
-      await adminService.createExtensionAgent(payload);
-      notify('Verified extension agent created as pending activation; the code was sent.', 'success');
+      const created = await adminService.createExtensionAgent(payload);
+      const deliveryStatus = created?.activation_delivery?.status;
+      notify(
+        deliveryStatus === 'submitted'
+          ? `Verified extension agent created as pending activation; ${payload.verification_method === 'sms' ? 'SMS' : 'email'} notification submitted.`
+          : 'Verified extension agent created, but notification delivery status could not be confirmed.',
+        deliveryStatus === 'submitted' ? 'success' : 'error',
+      );
       setCreateOpen(false);
       clearCreateForm();
       await loadAgents();
@@ -423,6 +429,12 @@ export const ExtensionAgentManagementPage: React.FC = () => {
                       }>
                         {agent.account_status.replaceAll('_', ' ')}
                       </StatusBadge>
+                      {agent.account_status === 'pending_activation' && (
+                        <div className="mt-1 text-[11px] text-stone-500">
+                          Notification: {agent.activation_delivery?.status ?? 'pending'}
+                          {agent.activation_delivery?.channel ? ` (${agent.activation_delivery.channel})` : ''}
+                        </div>
+                      )}
                     </td>
                     <td className="py-3 px-4">
                       <div className="flex flex-wrap gap-2">

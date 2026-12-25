@@ -8,7 +8,7 @@ import { weatherService } from '../services/weatherService';
 import { WeatherData } from '../types/api';
 
 export const WeatherPage: React.FC = () => {
-  const { t } = useApp();
+  const { t, isOnline } = useApp();
 
   const [mode, setMode] = useState<'farmer' | 'city'>('farmer');
   const [cityQuery, setCityQuery] = useState('Addis Ababa');
@@ -21,6 +21,12 @@ export const WeatherPage: React.FC = () => {
   const fetchWeather = useCallback(async () => {
     setLoading(true);
     setError(null);
+    if (!isOnline) {
+      setError('Internet connection required. Connect to the internet to view live weather.');
+      setWeather(null);
+      setLoading(false);
+      return;
+    }
     try {
       if (mode === 'farmer') {
         const data = await weatherService.getFarmerWeather(units);
@@ -40,7 +46,7 @@ export const WeatherPage: React.FC = () => {
     } finally {
       setLoading(false);
     }
-  }, [mode, cityQuery, units]);
+  }, [isOnline, mode, cityQuery, units]);
 
   useEffect(() => {
     fetchWeather();
@@ -65,8 +71,8 @@ export const WeatherPage: React.FC = () => {
       }
     >
       {/* Controls Bar */}
-      <div className="mb-6 rounded-xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-[#121A16] p-4 flex flex-wrap items-center justify-between gap-4">
-        <div className="flex items-center gap-1 p-1 rounded-lg bg-stone-100 dark:bg-stone-800">
+      <div className="mb-6 flex flex-col gap-3 rounded-xl border border-stone-200 bg-white p-4 dark:border-stone-800 dark:bg-[#121A16] sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
+        <div className="grid grid-cols-2 gap-1 rounded-lg bg-stone-100 p-1 dark:bg-stone-800">
           <button
             type="button"
             onClick={() => setMode('farmer')}
@@ -91,21 +97,21 @@ export const WeatherPage: React.FC = () => {
           </button>
         </div>
 
-        <div className="flex flex-wrap items-center gap-3">
+        <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center">
           {mode === 'city' && (
             <form
               onSubmit={(e) => {
                 e.preventDefault();
                 fetchWeather();
               }}
-              className="flex items-center gap-2"
+              className="flex flex-col gap-2 sm:flex-row sm:items-center"
             >
               <input
                 type="text"
                 value={cityQuery}
                 onChange={(e) => setCityQuery(e.target.value)}
                 placeholder="Enter Ethiopian city (e.g. Jimma, Bahir Dar)"
-                className="px-3 py-1.5 text-xs rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-900 min-w-[200px]"
+                className="w-full min-w-0 px-3 py-1.5 text-xs rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-900 sm:min-w-[200px]"
               />
               <button
                 type="submit"
@@ -117,7 +123,7 @@ export const WeatherPage: React.FC = () => {
             </form>
           )}
 
-          <div className="flex items-center gap-1 p-1 rounded-lg bg-stone-100 dark:bg-stone-800">
+          <div className="grid grid-cols-2 gap-1 rounded-lg bg-stone-100 p-1 dark:bg-stone-800">
             <button
               type="button"
               onClick={() => setUnits('metric')}
@@ -194,7 +200,7 @@ export const WeatherPage: React.FC = () => {
               <CloudSun className="w-10 h-10 text-amber-500" />
             </div>
 
-            <div className="mt-8 pt-6 border-t border-stone-200 dark:border-stone-800 grid grid-cols-2 sm:grid-cols-4 gap-6">
+            <div className="mt-8 grid grid-cols-2 gap-3 border-t border-stone-200 pt-6 dark:border-stone-800 sm:grid-cols-4 sm:gap-6">
               <div>
                 <div className="flex items-center gap-1.5 text-xs text-stone-500">
                   <Thermometer className="w-3.5 h-3.5" />
@@ -228,14 +234,10 @@ export const WeatherPage: React.FC = () => {
               <div>
                 <div className="flex items-center gap-1.5 text-xs text-stone-500">
                   <Droplets className="w-3.5 h-3.5" />
-                  <span>Rainfall / Pressure</span>
+                  <span>Pressure</span>
                 </div>
                 <p className="mt-1 text-lg font-bold font-mono tabular-nums text-stone-900 dark:text-stone-100">
-                  {weather.rainfall_mm !== undefined
-                    ? `${weather.rainfall_mm} mm`
-                    : weather.pressure !== undefined
-                    ? `${weather.pressure} hPa`
-                    : '—'}
+                  {weather.pressure !== undefined ? `${weather.pressure} hPa` : '—'}
                 </p>
               </div>
             </div>

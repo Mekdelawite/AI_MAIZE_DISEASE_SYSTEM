@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { AlertTriangle, CheckCircle2, Info, RefreshCw, Server, X, XCircle } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, Info, RefreshCw, Server, WifiOff, X, XCircle } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 
 export const LoadingSkeleton: React.FC<{ rows?: number; className?: string }> = ({
@@ -52,9 +52,30 @@ export const ErrorState: React.FC<{
   onRetry?: () => void;
   isNetworkError?: boolean;
 }> = ({ title = 'Unable to load data from server', message, onRetry }) => {
-  const { apiBaseUrl, updateApiBaseUrl, notify } = useApp();
+  const { apiBaseUrl, updateApiBaseUrl, notify, isOnline } = useApp();
   const [editingUrl, setEditingUrl] = useState(false);
   const [customUrl, setCustomUrl] = useState(apiBaseUrl);
+
+  if (!isOnline) {
+    return (
+      <div
+        className="rounded-xl border border-amber-200 dark:border-amber-900/60 bg-amber-50/70 dark:bg-amber-950/20 p-6"
+        role="status"
+      >
+        <div className="flex items-start gap-3.5">
+          <WifiOff className="w-5 h-5 text-amber-700 dark:text-amber-300 shrink-0 mt-0.5" />
+          <div>
+            <h3 className="text-sm font-semibold text-amber-950 dark:text-amber-100">
+              Internet connection required
+            </h3>
+            <p className="mt-1 text-sm leading-relaxed text-amber-900 dark:text-amber-200">
+              Connect to the internet to use this feature. It may be available offline in pages that support saved or locally stored data.
+            </p>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   const handleSaveUrl = (e: React.FormEvent) => {
     e.preventDefault();

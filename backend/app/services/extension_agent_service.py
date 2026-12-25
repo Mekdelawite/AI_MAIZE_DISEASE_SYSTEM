@@ -664,6 +664,7 @@ class ExtensionAgentService:
         """
 
         user = agent.user
+        activation = user.extension_agent_activation if user else None
 
         return {
             "agent_id": agent.user_id,
@@ -734,4 +735,26 @@ class ExtensionAgentService:
                 if user and user.last_login_at
                 else None
             ),
+            "activation_delivery": {
+                "status": (
+                    activation.notification_status
+                    if activation
+                    else "pending"
+                ),
+                "channel": (
+                    activation.notification_channel
+                    if activation
+                    else None
+                ),
+                "provider": (
+                    activation.notification_provider
+                    if activation
+                    else None
+                ),
+                "updated_at": (
+                    activation.notification_updated_at.isoformat()
+                    if activation and activation.notification_updated_at
+                    else None
+                ),
+            },
         }

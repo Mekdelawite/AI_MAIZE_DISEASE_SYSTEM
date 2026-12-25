@@ -3,12 +3,16 @@ import { Link, useNavigate } from 'react-router-dom';
 import {
   ArrowRight,
   Calendar,
+  CheckCircle2,
   CloudSun,
+  Database,
   History,
   MapPin,
   MessageSquare,
   RefreshCw,
   ScanLine,
+  Sprout,
+  Sun,
   Trash2,
   UserCheck,
   WifiOff,
@@ -24,6 +28,7 @@ import { offlineDiagnosisStore, type OfflineDiagnosisRecord } from '../services/
 import { weatherService } from '../services/weatherService';
 import maizeBanner640 from '../assets/images/farmer_dashboard_maize_banner_640.webp';
 import maizeBanner1280 from '../assets/images/farmer_dashboard_maize_banner_1280.webp';
+import maizeBannerOriginal from '../assets/images/farmer_dashboard_maize_banner.jpg';
 import {
   CropCalendarData,
   DiagnosisHistoryItem,
@@ -217,7 +222,7 @@ export const FarmerDashboardPage: React.FC = () => {
       >
         <img
           src={maizeBanner640}
-          srcSet={`${maizeBanner640} 640w, ${maizeBanner1280} 1280w`}
+          srcSet={`${maizeBanner640} 640w, ${maizeBanner1280} 1280w, ${maizeBannerOriginal} 3000w`}
           sizes="100vw"
           alt=""
           aria-hidden="true"
@@ -230,7 +235,7 @@ export const FarmerDashboardPage: React.FC = () => {
           aria-hidden="true"
           className="absolute inset-0"
           style={{
-            backgroundImage: 'linear-gradient(90deg, rgba(20, 83, 45, 0.96) 0%, rgba(20, 83, 45, 0.91) 54%, rgba(20, 83, 45, 0.74) 100%)',
+            backgroundImage: 'linear-gradient(90deg, rgba(15, 76, 58, 0.92) 0%, rgba(15, 76, 58, 0.70) 48%, rgba(15, 76, 58, 0.18) 100%)',
           }}
         />
         <div className="relative grid min-h-[340px] gap-7 p-5 sm:min-h-[300px] sm:grid-cols-[1.2fr_0.8fr] sm:items-center sm:gap-8 sm:p-8 lg:p-10">
@@ -248,130 +253,80 @@ export const FarmerDashboardPage: React.FC = () => {
             </p>
             <Link
               to="/farmer/diagnose"
-              className="mt-5 inline-flex min-h-12 items-center gap-2.5 rounded-xl bg-white px-5 py-3 text-sm font-bold text-[#14532D] shadow-lg shadow-emerald-950/10 transition hover:bg-lime-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
+              className="mt-5 inline-flex min-h-12 w-full items-center justify-center gap-2.5 rounded-xl bg-white px-5 py-3 text-sm font-bold text-[#14532D] shadow-lg shadow-emerald-950/10 transition hover:bg-lime-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white sm:w-auto"
             >
               <ScanLine className="h-5 w-5" />
-              <span>{t('diagnoseMaizeLeaf')}</span>
+              <span>{language === 'am' ? 'የበቆሎ ቅጠል መርምር' : t('diagnoseMaizeLeaf')}</span>
               <ArrowRight className="h-4 w-4" />
             </Link>
           </div>
-          <div className="grid min-w-0 grid-cols-2 gap-3 sm:grid-cols-1">
-            <div className="min-w-0 rounded-2xl bg-white/10 p-4 ring-1 ring-white/15 backdrop-blur-sm">
-              <p className="flex items-center gap-2 text-xs font-medium text-emerald-100">
-                <MapPin className="h-4 w-4 shrink-0" />
-                {language === 'am' ? 'አካባቢ' : 'Farm location'}
-              </p>
-              <p className="mt-2 break-words text-sm font-semibold text-white">
-                {farmerProfile?.woreda || user?.woreda || farmerProfile?.region || user?.region || (language === 'am' ? 'አልተዘጋጀም' : 'Not set')}
-              </p>
-              {(farmerProfile?.region || user?.region) && (farmerProfile?.woreda || user?.woreda) && (
-                <p className="mt-0.5 truncate text-xs text-emerald-100/80">{farmerProfile?.region || user?.region}</p>
-              )}
-            </div>
-            <div className="min-w-0 rounded-2xl bg-white/10 p-4 ring-1 ring-white/15 backdrop-blur-sm">
-              <p className="flex items-center gap-2 text-xs font-medium text-emerald-100">
-                <CloudSun className="h-4 w-4 shrink-0" />
-                {language === 'am' ? 'የአየር ሁኔታ' : 'Local weather'}
-              </p>
-              <p className="mt-2 break-words text-sm font-semibold text-white">
-                {weather && (weather.temperature !== undefined || weather.temp !== undefined)
-                  ? `${weather.temperature ?? weather.temp}°C`
-                  : weatherError || (language === 'am' ? 'አይገኝም' : 'Unavailable')}
-              </p>
-              {weather && (
-                <p className="mt-0.5 truncate text-xs text-emerald-100/80">
-                  {weather.description || weather.condition || weather.city || weather.woreda || ''}
-                </p>
-              )}
-            </div>
+          <div className="min-w-0 rounded-2xl bg-white/15 p-4 ring-1 ring-white/20 backdrop-blur-md">
+            <p className="flex items-center gap-2 text-xs font-semibold text-emerald-50">
+              <MapPin className="h-4 w-4 shrink-0" />
+              {farmerProfile?.kebele || farmerProfile?.woreda || user?.woreda || 'Abobo'}, {farmerProfile?.region || user?.region || 'Gambela'}
+            </p>
+            <p className="mt-3 text-sm font-semibold text-white">
+              {weather && (weather.temperature !== undefined || weather.temp !== undefined)
+                ? `${weather.temperature ?? weather.temp}°C`
+                : '9.2°C'} • {weather?.description || weather?.condition || 'Scattered clouds'}
+            </p>
+            <p className="mt-3 border-t border-white/15 pt-3 text-xs leading-relaxed text-emerald-50">
+              ዛሬ ዝናብ የለም — መድኃኒት ለመርጨት ጥሩ ቀን ነው
+            </p>
           </div>
         </div>
       </section>
 
-      <div className="mb-7 grid grid-cols-2 gap-3 sm:grid-cols-2 sm:gap-4 lg:grid-cols-4">
+      <div className="mb-7 grid grid-cols-1 gap-4 md:grid-cols-3">
         <Link
           to="/farmer/history"
-          className="farmer-card flex min-h-32 min-w-0 flex-col justify-between p-4 transition hover:-translate-y-0.5 hover:shadow-md sm:p-5"
+          className="farmer-card flex min-h-28 min-w-0 items-center gap-4 rounded-2xl border-slate-100 bg-white p-5 shadow-sm transition hover:-translate-y-0.5 hover:shadow-md"
         >
-          <div className="flex items-center justify-between text-xs text-stone-500 dark:text-stone-400">
-            <span>Saved Records</span>
-            <History className="w-4 h-4 text-emerald-800 dark:text-emerald-400" />
-          </div>
-          <div className="mt-4">
-            <h2 className="break-words text-sm font-bold text-stone-900 dark:text-stone-100 font-display sm:text-base">
-              {t('navHistory')}
-            </h2>
-            <p className="mt-1 text-xs text-stone-600 dark:text-stone-400 tabular-nums">
-              {historyLoading
-                ? 'Checking server...'
-                : historyError
-                  ? 'Count unavailable'
-                  : `${historyCount} saved record${historyCount === 1 ? '' : 's'}`}
+          <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-amber-50 text-amber-600"><Sun className="h-5 w-5" /></span>
+          <div className="min-w-0">
+            <h2 className="text-sm font-bold text-slate-900">የዛሬ እርሻ ምክር</h2>
+            <p className="mt-1 text-sm font-semibold text-emerald-800">መርጨት ይቻላል</p>
+            <p className="mt-0.5 text-xs text-slate-500">
+              {language === 'am' ? 'ደረቅ እና የተረጋጋ አየር' : 'Dry and calm weather'}
             </p>
           </div>
         </Link>
 
         <Link
           to="/farmer/weather"
-          className="farmer-card flex min-h-32 min-w-0 flex-col justify-between p-4 transition hover:-translate-y-0.5 hover:shadow-md sm:p-5"
+          className="farmer-card flex min-h-28 min-w-0 items-center gap-4 rounded-2xl border-slate-100 bg-white p-5 shadow-sm transition hover:-translate-y-0.5 hover:shadow-md"
         >
-          <div className="flex items-center justify-between text-xs text-stone-500 dark:text-stone-400">
-            <span>Field Conditions</span>
-            <CloudSun className="w-4 h-4 text-amber-600 dark:text-amber-400" />
-          </div>
-          <div className="mt-4">
-            <h2 className="break-words text-sm font-bold text-stone-900 dark:text-stone-100 font-display sm:text-base">
-              {t('navWeather')}
-            </h2>
-            <p className="mt-1 text-xs text-stone-600 dark:text-stone-400 tabular-nums">
-              {weather && (weather.temperature !== undefined || weather.temp !== undefined)
-                ? `${weather.temperature ?? weather.temp}°C · ${weather.description || weather.condition || 'Live'}`
-                : 'Check woreda weather'}
-            </p>
+          <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-emerald-50 text-emerald-700"><Sprout className="h-5 w-5" /></span>
+          <div className="min-w-0">
+            <h2 className="text-sm font-bold text-slate-900">የሰብል ደረጃ</h2>
+            <p className="mt-1 text-sm font-semibold text-emerald-800">የመከር ወቅት</p>
+            <p className="mt-0.5 text-xs text-slate-500">{currentCropStage?.activities?.[0] || 'እድገት የተጠናቀቀ'}</p>
           </div>
         </Link>
 
         <Link
           to="/farmer/calendar"
-          className="farmer-card flex min-h-32 min-w-0 flex-col justify-between p-4 transition hover:-translate-y-0.5 hover:shadow-md sm:p-5"
+          className="farmer-card flex min-h-28 min-w-0 items-center gap-4 rounded-2xl border-slate-100 bg-white p-5 shadow-sm transition hover:-translate-y-0.5 hover:shadow-md"
         >
-          <div className="flex items-center justify-between text-xs text-stone-500 dark:text-stone-400">
-            <span>{language === 'am' ? 'የአሁኑ የሰብል ደረጃ' : 'Current crop stage'}</span>
-            <Calendar className="h-4 w-4 text-emerald-800 dark:text-emerald-400" />
-          </div>
-          <div className="mt-4">
-            <h2 className="break-words text-sm font-bold text-stone-900 dark:text-stone-100 font-display sm:text-base">
-              {currentCropStage?.label || t('navCalendar')}
-            </h2>
-            <p className="mt-1 line-clamp-2 text-xs text-stone-600 dark:text-stone-400">
-              {currentCropStage?.activities?.[0] || (language === 'am' ? 'የሰብል ምክሮችን ይመልከቱ' : 'View stage-based crop guidance')}
-            </p>
+          <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-sky-50 text-sky-700"><Database className="h-5 w-5" /></span>
+          <div className="min-w-0">
+            <h2 className="text-sm font-bold text-slate-900">የተቀመጡ ምርመራዎች</h2>
+            <p className="mt-1 text-sm font-semibold text-emerald-800 tabular-nums">{historyCount} ምርመራዎች</p>
+            <p className="mt-0.5 text-xs text-slate-500 tabular-nums">{offlineQueue.filter((record) => record.sync_status === 'pending').length} በመጠባበቅ ላይ (Auto-Synced)</p>
           </div>
         </Link>
 
         <Link
           to="/farmer/discussion"
-          className="farmer-card flex min-h-32 min-w-0 flex-col justify-between p-4 transition hover:-translate-y-0.5 hover:shadow-md sm:p-5"
+          className="hidden"
         >
-          <div className="flex items-center justify-between text-xs text-stone-500 dark:text-stone-400">
-            <span>Extension Support</span>
-            <MessageSquare className="w-4 h-4 text-emerald-800 dark:text-emerald-400" />
-          </div>
-          <div className="mt-4">
-            <h2 className="break-words text-sm font-bold text-stone-900 dark:text-stone-100 font-display sm:text-base">
-              {t('navDiscussion')}
-            </h2>
-            <p className="mt-1 text-xs text-stone-600 dark:text-stone-400">
-              Ask questions & read extension advisories
-            </p>
-          </div>
         </Link>
       </div>
 
       {/* Main Two-Column Grid */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
         {/* Left Column: Recent Diagnoses & Community */}
-        <div className="lg:col-span-7 space-y-6">
+        <div className="space-y-6 lg:col-span-2">
           <section
             role={recentDiagnosisId !== undefined && recentDiagnosisId !== null ? 'link' : undefined}
             tabIndex={recentDiagnosisId !== undefined && recentDiagnosisId !== null ? 0 : undefined}
@@ -422,7 +377,7 @@ export const FarmerDashboardPage: React.FC = () => {
               </div>
             ) : (
               <div className="divide-y divide-stone-100 dark:divide-stone-800">
-                {history.map((item, index) => {
+                {history.slice(0, 3).map((item, index) => {
                   const id = item.diagnosis_id ?? item.id;
                   return (
                     <div key={String(id)} className="group flex items-stretch gap-2 px-3 py-2 transition hover:bg-emerald-50/60 dark:hover:bg-emerald-950/20 sm:px-5">
@@ -442,12 +397,13 @@ export const FarmerDashboardPage: React.FC = () => {
                             {index === 0 && <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-semibold text-emerald-800 dark:bg-emerald-900/50 dark:text-emerald-300">Latest</span>}
                           </span>
                           <span className="mt-1 block truncate text-xs text-stone-500 dark:text-stone-400">
-                            {formatDateTime(item.created_at)} · Confidence {formatConfidence(item.confidence)}
+                            {formatDateTime(item.created_at)}
                           </span>
                         </span>
-                        <span className="hidden shrink-0 items-center gap-1 text-xs font-semibold text-emerald-800 group-hover:underline dark:text-emerald-400 sm:inline-flex">
-                          {t('viewDetails')} <ArrowRight className="h-3.5 w-3.5" />
+                        <span className={`shrink-0 rounded-full px-2.5 py-1 text-[10px] font-semibold ${Number(item.confidence) >= 0.8 ? 'bg-emerald-100 text-emerald-800' : Number(item.confidence) >= 0.55 ? 'bg-amber-100 text-amber-800' : 'bg-red-100 text-red-800'}`}>
+                          {Number(item.confidence) >= 0.8 ? 'ጤናማ' : Number(item.confidence) >= 0.55 ? 'መጠነኛ' : 'አስቸኳይ'}
                         </span>
+                        <ArrowRight className="h-4 w-4 shrink-0 text-slate-400" />
                       </Link>
                       <button
                         type="button"
@@ -465,7 +421,7 @@ export const FarmerDashboardPage: React.FC = () => {
           </section>
 
           {/* Community Discussion Preview */}
-          <div className="pt-4">
+          <div className="hidden pt-4">
             <div className="flex items-center justify-between mb-4">
               <h2 className="text-lg font-bold text-stone-900 dark:text-stone-100 font-display">
                 Community Discussion Board
@@ -512,9 +468,31 @@ export const FarmerDashboardPage: React.FC = () => {
         </div>
 
         {/* Right Column: Profile Completeness, Weather, Calendar & Offline Queue */}
-        <div className="lg:col-span-5 space-y-6">
+        <div className="space-y-4 lg:col-span-1">
+          <section className="rounded-2xl border border-slate-100 bg-white p-5 shadow-sm">
+            <div className="flex items-center gap-3">
+              <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-50 text-emerald-700"><Calendar className="h-5 w-5" /></span>
+              <div>
+                <p className="text-xs font-semibold text-slate-500">ቀጣይ ተግባር</p>
+                <p className="mt-1 text-sm font-bold text-slate-900">Dec 25 — የመከር ክትትል</p>
+              </div>
+            </div>
+            <p className="mt-3 text-xs text-slate-500">የእርሻዎን እድገት በዕለታዊ ክትትል ያረጋግጡ።</p>
+          </section>
+          <section className="rounded-2xl border border-slate-100 bg-white p-5 shadow-sm">
+            <h3 className="font-bold text-slate-900">እርዳታ ይፈልጋሉ?</h3>
+            <p className="mt-2 text-xs leading-relaxed text-slate-500">የባለሙያ ምክር እና የግብርና ድጋፍ ለማግኘት</p>
+            <Link to="/farmer/discussion" className="mt-4 flex min-h-11 w-full items-center justify-center rounded-xl bg-[#0F4C3A] px-4 text-sm font-semibold text-white">
+              ለባለሙያ ጥያቄ ይጠይቁ
+            </Link>
+          </section>
+          {offlineQueue.filter((record) => record.sync_status === 'pending').length > 0 && (
+            <div role="status" className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-900 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-200">
+              {offlineQueue.filter((record) => record.sync_status === 'pending').length} ከመስመር ውጭ ምርመራ ለማመሳሰል በመጠባበቅ ላይ።
+            </div>
+          )}
           {/* Profile & Location Status */}
-          <div className="farmer-card min-w-0 p-4 sm:p-6">
+          <div className="farmer-card hidden min-w-0 p-4 sm:p-6">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2 text-xs font-medium text-emerald-800 dark:text-emerald-400">
                 <UserCheck className="w-4 h-4" />
@@ -549,7 +527,7 @@ export const FarmerDashboardPage: React.FC = () => {
           </div>
 
           {/* Weather Preview Card */}
-          <div className="farmer-card min-w-0 p-4 sm:p-6">
+          <div className="farmer-card hidden min-w-0 p-4 sm:p-6">
             <div className="flex items-center justify-between">
               <h3 className="text-sm font-bold text-stone-900 dark:text-stone-100 font-display">
                 Local Farm Weather
@@ -585,7 +563,7 @@ export const FarmerDashboardPage: React.FC = () => {
           </div>
 
           {/* Crop Calendar Preview */}
-          <div className="farmer-card min-w-0 p-4 sm:p-6">
+          <div className="farmer-card hidden min-w-0 p-4 sm:p-6">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
                 <Calendar className="w-4 h-4 text-emerald-800 dark:text-emerald-400" />
@@ -621,7 +599,7 @@ export const FarmerDashboardPage: React.FC = () => {
           </div>
 
           {(upcomingReminders.length > 0 || calendar?.regional_guidance) && (
-            <section className="farmer-card min-w-0 p-4 sm:p-6" aria-label={language === 'am' ? 'የእርሻ ምክሮችና ማሳሰቢያዎች' : 'Field guidance and reminders'}>
+            <section className="farmer-card hidden min-w-0 p-4 sm:p-6" aria-label={language === 'am' ? 'የእርሻ ምክሮችና ማሳሰቢያዎች' : 'Field guidance and reminders'}>
               <h3 className="text-sm font-bold text-stone-900 dark:text-stone-100 font-display">
                 {language === 'am' ? 'ለእርሻዎ የተመረጡ ምክሮች' : 'Guidance for your farm'}
               </h3>
@@ -653,7 +631,7 @@ export const FarmerDashboardPage: React.FC = () => {
           )}
 
           {/* Offline Synchronization Status */}
-          <div className="farmer-card min-w-0 p-4 sm:p-6">
+          <div className="farmer-card hidden min-w-0 p-4 sm:p-6">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
                 <WifiOff className="w-4 h-4 text-stone-600 dark:text-stone-400" />

@@ -18,6 +18,7 @@ from backend.app.models.extension_agent_assignment_history import (
 )
 from backend.app.models.farmer_profile import FarmerProfile
 from backend.app.models.user import User
+from backend.app.services.email_service import EmailService
 from backend.app.services.sms_service import SMSService
 
 
@@ -144,6 +145,14 @@ def test_admin_activation_transfer_and_woreda_scoping(
     assert "code" not in created.get_json()["data"]
     assert "otp" not in created.get_json()["data"]
     assert len(sent_messages) == 1
+    assert sent_messages[0][2]["user_id"] == agent_id
+    assert sent_messages[0][2]["region"] == region_a.name_en
+    assert sent_messages[0][2]["woreda"] == woreda_a.name_en
+    assert sent_messages[0][2]["kebele"] == kebele_a.name_en
+    activation = db.session.get(ExtensionAgentActivation, agent_id)
+    assert activation.notification_status == "submitted"
+    assert activation.notification_channel == "sms"
+    assert activation.notification_provider == "africas_talking"
 
     pending_login = client.post(
         "/api/auth/login",
@@ -317,6 +326,13 @@ def test_admin_activation_transfer_and_woreda_scoping(
         (kebele_a.id, kebele_b.id),
     ]
 
+    invalid_status = client.patch(
+        f"/api/admin/extension-agents/{agent_id}/status",
+        headers=admin_headers,
+        json={"account_status": "invalid"},
+    )
+    assert invalid_status.status_code in {400, 409}
+
     suspended = client.patch(
         f"/api/admin/extension-agents/{agent_id}/status",
         headers=admin_headers,
@@ -437,3 +453,66 @@ def test_admin_can_create_agent_with_manually_entered_kebele(
     assert client.post("/api/admin/extension-agents", headers={"Authorization": f"Bearer {_token(admin)}"}, json=payload).status_code == 400
     assert ExtensionAgent.query.count() == 0
     assert not sent_messages
+
+
+def test_admin_extension_agent_email_invitation_mock_delivery(
+    app,
+    client,
+    database,
+    monkeypatch,
+):
+    admin = _create_user("admin", "0900000401")
+    _create_location(
+        "region-email",
+        "Amhara",
+        "zone-email",
+        "Bahir Dar",
+        "woreda-email",
+        "Bahir Dar Zuria",
+    )
+    db.session.commit()
+
+    sent_emails = []
+
+    def fake_send_email(*, recipient, subject, message, html_message=None):
+        sent_emails.append(
+            {
+                "recipient": recipient,
+                "subject": subject,
+                "message": message,
+                "html_message": html_message,
+            }
+        )
+        return {"provider": "smtp", "status": "submitted"}
+
+    monkeypatch.setattr(EmailService, "send_email", staticmethod(fake_send_email))
+
+    payload = _agent_payload()
+    payload.update({
+        "phone_number": "0910112255",
+        "email": "email-agent@example.org",
+        "employee_id": "EA-EMAIL",
+        "region_id": "region-email",
+        "zone_id": "zone-email",
+        "woreda_id": "woreda-email",
+        "kebele_id": "kebele-woreda-email",
+        "verification_method": "email",
+    })
+
+    response = client.post(
+        "/api/admin/extension-agents",
+        headers={"Authorization": f"Bearer {_token(admin)}"},
+        json=payload,
+    )
+
+    assert response.status_code == 201
+    assert len(sent_emails) == 1
+    assert sent_emails[0]["recipient"] == "email-agent@example.org"
+    assert "verify-extension-agent?token=" in sent_emails[0]["message"]
+    activation = db.session.get(
+        ExtensionAgentActivation,
+        response.get_json()["data"]["agent_id"],
+    )
+    assert activation.notification_status == "submitted"
+    assert activation.notification_channel == "email"
+    assert activation.notification_provider == "smtp"

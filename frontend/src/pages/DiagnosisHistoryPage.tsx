@@ -89,7 +89,7 @@ const HistoryImage: React.FC<{
 };
 
 export const DiagnosisHistoryPage: React.FC = () => {
-  const { t, notify } = useApp();
+  const { t, notify, isOnline } = useApp();
   const { user } = useAuth();
   const userId = user?.id;
   const navigate = useNavigate();
@@ -108,36 +108,39 @@ export const DiagnosisHistoryPage: React.FC = () => {
     let serverRows: HistoryRow[] = [];
     let serverError: unknown = null;
 
-    try {
-      const data = await diagnosisService.getHistoryWithCount(20);
+    if (isOnline) {
+      try {
+        const data = await diagnosisService.getHistoryWithCount(20);
 
-      serverRows = data.items.map((item, index) => {
-        const id = item.diagnosis_id ?? item.id ?? `server-${index}`;
+        serverRows = data.items.map((item, index) => {
+          const id = item.diagnosis_id ?? item.id ?? `server-${index}`;
 
-        return {
-          key: `server-${String(id)}`,
-          recordId: id,
-          disease: item.disease_class || item.class_name || 'Unknown',
-          confidence: Number(item.confidence ?? 0),
-          createdAt: item.created_at ?? '',
-          modelName: item.model_name || item.model_version || 'MobileNetV2',
-          imageUrl: item.image_url,
-          pending: false,
-          serverItem: item,
-        };
-      });
-    } catch (err) {
-      serverError = err;
+          return {
+            key: `server-${String(id)}`,
+            recordId: id,
+            disease: item.disease_class || item.class_name || 'Unknown',
+            confidence: Number(item.confidence ?? 0),
+            createdAt: item.created_at ?? '',
+            modelName: item.model_name || item.model_version || 'MobileNetV2',
+            imageUrl: item.image_url,
+            pending: false,
+            serverItem: item,
+          };
+        });
+      } catch (err) {
+        serverError = err;
+      }
     }
 
     let localRows: HistoryRow[] = [];
+    let storedLocalRecords: OfflineDiagnosisRecord[] = [];
 
     try {
-      const localRecords: OfflineDiagnosisRecord[] = userId === undefined
+      storedLocalRecords = userId === undefined
         ? []
         : await offlineDiagnosisStore.getAll(userId);
 
-      localRows = localRecords.map((record) => ({
+      localRows = storedLocalRecords.map((record) => ({
         key: `local-${record.operation_id}`,
         recordId: record.operation_id,
         disease: record.className,
@@ -151,22 +154,37 @@ export const DiagnosisHistoryPage: React.FC = () => {
       console.error('Could not load local diagnosis history:', err);
     }
 
-    // A successfully synced local diagnosis may also exist on the server.
-    // Hide the local copy when the server already contains the same result.
-    const serverSignatures = new Set(
-      serverRows.map(
-        (row) =>
-          `${row.disease}|${row.createdAt}|${row.confidence.toFixed(5)}`,
-      ),
+    // Synced copies are retained in local/offline queue storage for other
+    // screens, but they must not be rendered again in server history.
+    // Server history is the canonical, detailed record after synchronization.
+    const serverIds = new Set(
+      serverRows.map((row) => String(row.recordId)),
     );
+    const uniqueLocalRows = localRows.filter((row) => {
+      if (!row.pending) return false;
 
-    const uniqueLocalRows = localRows.filter(
-      (row) =>
-        row.pending ||
-        !serverSignatures.has(
-          `${row.disease}|${row.createdAt}|${row.confidence.toFixed(5)}`,
-        ),
-    );
+      // A sync may have completed server-side while the local status is still
+      // pending (for example, if the confirmation response was interrupted).
+      // Prefer the server diagnosis ID returned to the sync operation.
+      const localRecord = storedLocalRecords.find(
+        (record) => record.operation_id === row.recordId,
+      );
+      const serverResult =
+        localRecord?.server_result && typeof localRecord.server_result === 'object'
+          ? localRecord.server_result as {
+              diagnosis_id?: number | string;
+              data?: { diagnosis_id?: number | string };
+            }
+          : null;
+      const syncedServerId =
+        serverResult?.diagnosis_id ??
+        serverResult?.data?.diagnosis_id;
+      if (syncedServerId != null && serverIds.has(String(syncedServerId))) {
+        return false;
+      }
+
+      return true;
+    });
 
     const combined = [...serverRows, ...uniqueLocalRows].sort(
       (a, b) =>
@@ -186,7 +204,7 @@ export const DiagnosisHistoryPage: React.FC = () => {
     }
 
     setLoading(false);
-  }, [userId]);
+  }, [isOnline, userId]);
 
   useEffect(() => {
     void loadHistory();
@@ -279,86 +297,58 @@ export const DiagnosisHistoryPage: React.FC = () => {
         />
       ) : (
         <>
-        <div className="space-y-3 xl:hidden">
-          {items.map((item, index) => (
+        <div className="space-y-3 md:hidden">
+          {items.map((item) => (
             <article
               key={item.key}
-              className="farmer-card min-w-0 p-4 sm:p-5"
+              className="farmer-card grid min-w-0 grid-cols-[56px_minmax(0,1fr)_44px] items-center gap-3 p-3"
             >
-              <div className="flex min-w-0 items-start justify-between gap-3">
-                <div className="flex min-w-0 items-start gap-3">
-                  <HistoryImage imageUrl={item.imageUrl} localImage={item.localImage} />
-                  <div className="min-w-0">
-                    <p className="break-words font-semibold text-stone-900 dark:text-stone-100">
-                      {item.disease}
-                    </p>
-                    <p className="mt-1 break-all font-mono text-xs text-stone-500 dark:text-stone-400">
-                      {item.pending ? `Local ${index + 1}` : `#${item.recordId}`}
-                    </p>
-                  </div>
-                </div>
+              <HistoryImage imageUrl={item.imageUrl} localImage={item.localImage} />
+              <div className="min-w-0">
+                <p className="truncate text-sm font-semibold text-stone-900 dark:text-stone-100">
+                  {item.disease}
+                </p>
+                <span className="mt-1 inline-flex rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300">
+                  {formatConfidence(item.confidence)}
+                </span>
+                <p className="mt-1 truncate text-[11px] text-stone-500 dark:text-stone-400">
+                  {formatDateTime(item.createdAt)}
+                </p>
                 {item.pending ? (
-                  <span className="shrink-0 rounded-full bg-amber-100 px-2 py-1 text-[11px] font-medium text-amber-800 dark:bg-amber-900/40 dark:text-amber-300">
+                  <span className="mt-1 block text-[10px] font-medium text-amber-700 dark:text-amber-300">
                     Pending sync
                   </span>
                 ) : (
-                  <span className="shrink-0 rounded-full bg-emerald-50 px-2 py-1 text-[11px] font-medium text-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300">
-                    Available
+                  <span className="mt-1 block text-[10px] font-medium text-emerald-700 dark:text-emerald-300">
+                    Synced
                   </span>
                 )}
               </div>
-              <dl className="mt-3 grid grid-cols-2 gap-x-3 gap-y-2 text-xs">
-                <div className="min-w-0">
-                  <dt className="text-stone-500 dark:text-stone-400">Confidence</dt>
-                  <dd className="mt-0.5 font-mono font-medium text-emerald-800 dark:text-emerald-400">
-                    {formatConfidence(item.confidence)}
-                  </dd>
+              {item.serverItem ? (
+                <div className="flex flex-col gap-1">
+                  <Link
+                    to={`/farmer/history/${encodeURIComponent(String(item.recordId))}`}
+                    aria-label={t('viewDetails')}
+                    className="inline-flex h-11 w-11 items-center justify-center rounded-lg text-emerald-800 hover:bg-emerald-50 dark:text-emerald-400 dark:hover:bg-emerald-950/40"
+                  >
+                    <ScanLine className="h-4 w-4" />
+                  </Link>
+                  <button
+                    type="button"
+                    onClick={() => setDeleteTargetId(item.recordId)}
+                    className="inline-flex h-11 w-11 items-center justify-center rounded-lg text-stone-500 hover:bg-red-50 hover:text-red-700 dark:text-stone-300 dark:hover:bg-red-950/30"
+                    aria-label={`Delete diagnosis record ${item.recordId}`}
+                  >
+                    <Trash2 className="h-4 w-4" />
+                  </button>
                 </div>
-                <div className="min-w-0">
-                  <dt className="text-stone-500 dark:text-stone-400">Date</dt>
-                  <dd className="mt-0.5 break-words text-stone-700 dark:text-stone-300">
-                    {formatDateTime(item.createdAt)}
-                  </dd>
-                </div>
-                <div className="col-span-2 min-w-0">
-                  <dt className="text-stone-500 dark:text-stone-400">Model</dt>
-                  <dd className="mt-0.5 break-words text-stone-700 dark:text-stone-300">
-                    {item.modelName}
-                  </dd>
-                </div>
-              </dl>
-              {(item.serverItem || item.pending) && (
-                <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-stone-100 pt-3 dark:border-stone-800">
-                  {item.serverItem && (
-                    <>
-                      <Link
-                        to={`/farmer/history/${encodeURIComponent(String(item.recordId))}`}
-                        className="inline-flex min-h-11 items-center rounded-lg px-3 text-xs font-semibold text-emerald-800 hover:bg-emerald-50 dark:text-emerald-400 dark:hover:bg-emerald-950/40"
-                      >
-                        {t('viewDetails')}
-                      </Link>
-                      <button
-                        type="button"
-                        onClick={() => setDeleteTargetId(item.recordId)}
-                        className="inline-flex min-h-11 items-center gap-2 rounded-lg px-3 text-xs font-medium text-stone-600 hover:bg-red-50 hover:text-red-700 dark:text-stone-300 dark:hover:bg-red-950/30 dark:hover:text-red-400"
-                        aria-label={`Delete diagnosis record ${item.recordId}`}
-                      >
-                        <Trash2 className="h-4 w-4" />
-                        {t('delete')}
-                      </button>
-                    </>
-                  )}
-                  {item.pending && (
-                    <span className="px-3 text-xs text-stone-500 dark:text-stone-400">
-                      Saved on device
-                    </span>
-                  )}
-                </div>
+              ) : (
+                <span className="text-center text-[10px] text-stone-400">Local</span>
               )}
             </article>
           ))}
         </div>
-        <div className="farmer-card hidden overflow-hidden xl:block">
+        <div className="farmer-card hidden overflow-hidden md:block">
           <div className="overflow-x-auto">
             <table className="w-full min-w-[1050px] text-left border-collapse">
               <thead>

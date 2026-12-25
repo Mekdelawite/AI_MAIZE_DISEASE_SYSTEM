@@ -14,6 +14,7 @@ from flask import current_app
 from sqlalchemy import func
 
 from backend.app.extensions import db
+from backend.app.models.administrative_division import GeographyKebele
 from backend.app.models.extension_agent import ExtensionAgent
 from backend.app.models.extension_agent_activation import ExtensionAgentActivation
 from backend.app.models.pending_registration import PendingRegistration
@@ -470,17 +471,46 @@ class RegistrationOTPService:
             activation.otp_expires_at = None
             activation.activation_token_hash = cls._hash_otp(token)
             activation.activation_token_expires_at = now + timedelta(hours=24)
+            activation.notification_status = "dispatching"
+            activation.notification_channel = "email"
+            activation.notification_error = None
             invitation_url = f"{frontend_url}/verify-extension-agent?token={token}"
+            current_app.logger.info(
+                "Generated secure extension-agent activation link for user_id=%s",
+                user_id,
+            )
             try:
                 db.session.commit()
-                EmailService.send_email(
+                current_app.logger.info(
+                    "Dispatching extension-agent activation notification for user_id=%s channel=email",
+                    user_id,
+                )
+                email_result = EmailService.send_email(
                     recipient=agent.email,
                     subject="Accept your MaizeCare extension-agent invitation",
                     message=(f"Hello {user.full_name},\n\nAn administrator created a MaizeCare extension-agent account for you. Open the link below to accept the invitation and set your password. The link expires in 24 hours.\n\n{invitation_url}\n\nIf you did not expect this account, you can ignore this email."),
                     html_message=("<html><body>" + f"<p>Hello {escape(user.full_name)},</p>" + "<p>An administrator created a MaizeCare extension-agent account for you. Accept the invitation and set your password using the link below. The link expires in 24 hours.</p>" + f'<p><a href="{escape(invitation_url, quote=True)}">Accept invitation and set password</a></p>' + "<p>If you did not expect this account, you can ignore this email.</p></body></html>"),
                 )
+                activation.notification_status = "submitted"
+                activation.notification_provider = email_result.get("provider")
+                activation.notification_updated_at = cls._now()
+                db.session.commit()
+                current_app.logger.info(
+                    "Extension-agent activation notification provider response for user_id=%s channel=email provider=%s status=%s",
+                    user_id,
+                    email_result.get("provider"),
+                    email_result.get("status"),
+                )
             except Exception as exc:
                 restore_failed_delivery_state()
+                activation.notification_status = "failed"
+                activation.notification_error = "provider rejected or delivery unavailable"
+                activation.notification_updated_at = cls._now()
+                db.session.commit()
+                current_app.logger.error(
+                    "Extension-agent activation notification failure for user_id=%s channel=email",
+                    user_id,
+                )
                 if isinstance(exc, RegistrationOTPError): raise
                 raise RegistrationOTPDeliveryError("Unable to deliver the email invitation. An administrator can resend it.") from exc
             return {"expires_in_seconds": 24 * 60 * 60, "resend_after_seconds": cls.RESEND_COOLDOWN_SECONDS}
@@ -492,8 +522,20 @@ class RegistrationOTPService:
         activation.otp_expires_at = now + timedelta(minutes=cls.OTP_EXPIRES_MINUTES)
         activation.activation_token_hash = None
         activation.activation_token_expires_at = None
+        activation.notification_status = "dispatching"
+        activation.notification_channel = "sms"
+        activation.notification_provider = "africas_talking"
+        activation.notification_error = None
+        current_app.logger.info(
+            "Generated extension-agent activation code for user_id=%s",
+            user_id,
+        )
         try:
             db.session.commit()
+            current_app.logger.info(
+                "Dispatching extension-agent activation notification for user_id=%s channel=sms",
+                user_id,
+            )
             result = SMSService.send_sms(
                 user.phone_number,
                 (
@@ -506,13 +548,29 @@ class RegistrationOTPService:
                 recipient_type="extension_agent",
                 notification_type="extension_agent_activation",
                 language=user.preferred_language,
+                user_id=user.id,
+                region=agent.region,
+                woreda=agent.woreda,
+                kebele=(
+                    db.session.get(
+                        GeographyKebele,
+                        agent.kebele_id,
+                    ).name_en
+                    if agent.kebele_id
+                    else None
+                ),
+            )
+            current_app.logger.info(
+                "Extension-agent activation notification provider response for user_id=%s channel=sms http_status=%s provider_status=%s",
+                user_id,
+                result.get("http_status"),
+                result.get("provider_status") or result.get("status"),
             )
             if not result.get("success"):
-                if agent.email:
-                    restore_failed_delivery_state()
-                    activation.verification_method = "email"
-                    db.session.commit()
-                    return cls.send_extension_agent_activation_code(user_id)
+                activation.notification_status = "failed"
+                activation.notification_error = "provider rejected or delivery unavailable"
+                activation.notification_updated_at = cls._now()
+                db.session.commit()
                 provider_detail = (
                     result.get("provider_status")
                     or result.get("provider_status_code")
@@ -524,6 +582,9 @@ class RegistrationOTPService:
                     "The SMS provider did not accept the activation code "
                     f"({provider_detail})."
                 )
+            activation.notification_status = "submitted"
+            activation.notification_updated_at = cls._now()
+            db.session.commit()
         except RegistrationOTPDeliveryError as exc:
             restore_failed_delivery_state()
             raise exc

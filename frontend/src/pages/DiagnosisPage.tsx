@@ -5,6 +5,7 @@ import {
   Camera,
   CheckCircle2,
   CloudUpload,
+  ChevronDown,
   FileImage,
   Loader2,
   ScanLine,
@@ -93,6 +94,7 @@ export default function DiagnosisPage() {
   const [explain, setExplain] = useState(true);
 
   const [isDragging, setIsDragging] = useState(false);
+  const [mobilePhotoTipsOpen, setMobilePhotoTipsOpen] = useState(false);
   const [analyzing, setAnalyzing] = useState(false);
   const [slowRequestWarning, setSlowRequestWarning] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -675,15 +677,15 @@ export default function DiagnosisPage() {
                 </p>
 
                 {/* Exactly two options */}
-                <div className="mt-5 flex flex-wrap items-center justify-center gap-3">
+                <div className="mt-5 grid grid-cols-1 gap-3 sm:grid-cols-2">
                   <button
                     type="button"
                     disabled={analyzing}
                     onClick={() => galleryInputRef.current?.click()}
-                    className="inline-flex min-h-11 items-center justify-center gap-2 px-4 py-2 text-xs font-semibold text-white bg-emerald-900 hover:bg-emerald-800 rounded-lg disabled:opacity-50"
+                    className="inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-emerald-900 px-4 py-3 text-sm font-semibold text-white hover:bg-emerald-800 disabled:opacity-50"
                   >
                     <FileImage className="w-3.5 h-3.5" />
-                    <span>{t('uploadImage')}</span>
+                    <span>{language === 'am' ? 'ፎቶ ይምረጡ' : t('uploadImage')}</span>
                   </button>
 
                   <button
@@ -693,10 +695,10 @@ export default function DiagnosisPage() {
                       setErrorMsg(null);
                       void openCamera();
                     }}
-                    className="inline-flex min-h-11 items-center justify-center gap-2 px-4 py-2 text-xs font-semibold text-emerald-900 dark:text-emerald-300 border border-emerald-800 dark:border-emerald-700 hover:bg-emerald-50 dark:hover:bg-emerald-950/30 rounded-lg disabled:opacity-50"
+                    className="inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-xl border border-emerald-800 px-4 py-3 text-sm font-semibold text-emerald-900 hover:bg-emerald-50 disabled:opacity-50 dark:border-emerald-700 dark:text-emerald-300 dark:hover:bg-emerald-950/30"
                   >
                     <Camera className="w-3.5 h-3.5" />
-                    <span>{t('captureWithCamera')}</span>
+                    <span>{language === 'am' ? 'ፎቶ አንሳ' : t('captureWithCamera')}</span>
                   </button>
                 </div>
 
@@ -931,7 +933,31 @@ export default function DiagnosisPage() {
 
         {/* Right: guidance and offline queue */}
         <div className="min-w-0 space-y-5 lg:col-span-5 lg:space-y-6">
-          <section className="farmer-card p-5 sm:p-6">
+          <section className="farmer-card p-5 md:hidden">
+            <button
+              type="button"
+              onClick={() => setMobilePhotoTipsOpen((open) => !open)}
+              aria-expanded={mobilePhotoTipsOpen}
+              className="flex min-h-11 w-full items-center justify-between gap-3 text-left"
+            >
+              <span className="flex items-center gap-2 font-semibold text-stone-900 dark:text-stone-100">
+                <CheckCircle2 className="h-5 w-5 text-emerald-700 dark:text-emerald-400" />
+                {t('imageCaptureTipsTitle')}
+              </span>
+              <ChevronDown className={`h-5 w-5 transition-transform ${mobilePhotoTipsOpen ? 'rotate-180' : ''}`} />
+            </button>
+            {mobilePhotoTipsOpen && (
+              <ul className="mt-3 space-y-3 border-t border-stone-200 pt-3 text-sm text-stone-600 dark:border-stone-800 dark:text-stone-300">
+                <li>• {t('imageCaptureTipLeaf')}</li>
+                <li>• {t('imageCaptureTipFocus')}</li>
+                <li>• {t('imageCaptureTipLight')}</li>
+                <li>• {t('imageCaptureTipFrame')}</li>
+                <li>• {t('imageCaptureTipFormat')}</li>
+              </ul>
+            )}
+          </section>
+
+          <section className="farmer-card hidden p-5 md:block sm:p-6">
             <div className="flex items-center gap-2 mb-4">
               <CheckCircle2 className="w-5 h-5 text-emerald-700 dark:text-emerald-400" />
               <h2 className="font-semibold text-stone-900 dark:text-stone-100">

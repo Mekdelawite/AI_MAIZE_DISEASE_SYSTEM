@@ -60,6 +60,7 @@ from backend.app.routes.auth import roles_required
 from backend.app.services.admin_service import (
     AdminService,
     InvalidDateFilterError,
+    InvalidUserStatusError,
 )
 
 from backend.app.services.auth_service import (
@@ -234,10 +235,13 @@ def create_extension_agent():
             preferred_language=payload.get("preferred_language", "en"),
         )
     except UserAlreadyExistsError as exc:
+        db.session.rollback()
         return error_response("USER_ALREADY_EXISTS", str(exc), 409)
     except ExtensionAgentAlreadyExistsError as exc:
+        db.session.rollback()
         return error_response("EXTENSION_AGENT_ALREADY_EXISTS", str(exc), 409)
     except (AuthServiceError, ValueError, TypeError) as exc:
+        db.session.rollback()
         return error_response("VALIDATION_ERROR", str(exc), 400)
     except Exception:
         db.session.rollback()
@@ -247,6 +251,10 @@ def create_extension_agent():
             "Unable to create extension agent.",
             500,
         )
+    current_app.logger.info(
+        "Created pending extension-agent account user_id=%s",
+        user.id,
+    )
 
     try:
         delivery = RegistrationOTPService.send_extension_agent_activation_code(
@@ -285,6 +293,11 @@ def create_extension_agent():
         )
     agent["activation_delivery"] = {
         "status": "submitted",
+        "channel": (
+            "email"
+            if payload.get("verification_method") == "email"
+            else "sms"
+        ),
         "expires_in_seconds": delivery["expires_in_seconds"],
         "resend_after_seconds": delivery["resend_after_seconds"],
     }
@@ -519,6 +532,8 @@ def update_extension_agent_status(user_id: int):
             account_status=status,
         )
         return success_response(result)
+    except InvalidUserStatusError as exc:
+        return error_response("INVALID_ACCOUNT_STATUS", str(exc), 409)
     except ValueError as exc:
         return error_response("INVALID_ACCOUNT_STATUS", str(exc), 400)
     except Exception as exc:
@@ -781,6 +796,8 @@ def update_user_status(
 
         return success_response(user)
 
+    except InvalidUserStatusError as exc:
+        return error_response("INVALID_USER_STATUS", str(exc), 409)
     except Exception as exc:
 
         message = str(exc)

@@ -24,7 +24,7 @@ class EmailService:
         subject: str,
         message: str,
         html_message: str | None = None,
-    ) -> None:
+    ) -> dict[str, str]:
         provider = current_app.config.get(
             "EMAIL_PROVIDER", "smtp"
         ).lower()
@@ -57,6 +57,10 @@ class EmailService:
             raise EmailServiceError(
                 f"Unsupported email provider: {provider}"
             )
+        return {
+            "provider": provider,
+            "status": "submitted",
+        }
 
     @staticmethod
     def _send_via_google_apps_script(

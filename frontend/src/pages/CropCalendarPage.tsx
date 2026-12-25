@@ -256,7 +256,7 @@ export const CropCalendarPage: React.FC = () => {
                   )}
                 </div>
 
-                <div className="grid gap-3 sm:grid-cols-2">
+                <div className="grid grid-cols-2 gap-3">
                   <div className="rounded-2xl border border-white/10 bg-white/10 p-4 backdrop-blur-sm">
                     <div className="flex items-center gap-2 text-emerald-100">
                       <MapPin className="h-4 w-4" />
@@ -330,9 +330,9 @@ export const CropCalendarPage: React.FC = () => {
                 ) : forecast?.days.length ? (
                   <>
                     {forecast.provider_timestamp && <p className="mt-3 text-xs text-stone-500 dark:text-stone-400">{t('calendarForecastUpdated')}: {forecast.provider_timestamp.replace('T', ' ')}{forecast.timezone_abbreviation ? ` ${forecast.timezone_abbreviation}` : ''}</p>}
-                    <div className="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-1 2xl:grid-cols-2">
+                    <div className="-mx-5 flex snap-x snap-mandatory gap-3 overflow-x-auto px-5 pb-2 md:mx-0 md:grid md:grid-cols-2 md:overflow-visible md:px-0 xl:grid-cols-1 2xl:grid-cols-2">
                       {forecast.days.map((day) => (
-                        <article key={day.date} className="rounded-xl border border-stone-200 bg-stone-50/80 p-3 dark:border-stone-800 dark:bg-stone-900/60">
+                        <article key={day.date} className="w-[78vw] max-w-[260px] shrink-0 snap-start rounded-xl border border-stone-200 bg-stone-50/80 p-3 dark:border-stone-800 dark:bg-stone-900/60 md:w-auto md:max-w-none">
                           <div className="flex items-center justify-between gap-2">
                             <h3 className="text-sm font-semibold text-stone-900 dark:text-white">{formatDate(day.date, { weekday: 'short', month: 'short', day: 'numeric' })}</h3>
                             <span className="text-xs text-stone-600 dark:text-stone-300">{weatherCondition(day.weather_code)}</span>
@@ -396,7 +396,7 @@ export const CropCalendarPage: React.FC = () => {
                 <h2 className="text-lg font-bold text-stone-950 dark:text-white">{t('soilWaterInputs')}</h2>
                 <p className="mt-1 text-sm text-stone-600 dark:text-stone-400">{t('soilWaterNotSensor')}</p>
               </div>
-              <form onSubmit={saveFarmInputs} className="farmer-form grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+              <form onSubmit={saveFarmInputs} className="farmer-form grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
                 <label className="text-sm font-medium text-stone-700 dark:text-stone-200">{t('soilWaterPlantingDate')}<input type="date" value={farmInputs.planting_date ?? ''} onChange={(event) => setFarmInputs((p) => ({ ...p, planting_date: event.target.value || null }))} className="mt-1 block w-full rounded-xl border border-stone-300 bg-white px-3 py-2 text-sm dark:border-stone-700 dark:bg-stone-900" /></label>
                 <label className="text-sm font-medium text-stone-700 dark:text-stone-200">{t('soilWaterSoilType')}<select value={farmInputs.soil_type ?? ''} onChange={(event) => setFarmInputs((p) => ({ ...p, soil_type: event.target.value || null }))} className="mt-1 block w-full rounded-xl border border-stone-300 bg-white px-3 py-2 text-sm dark:border-stone-700 dark:bg-stone-900"><option value="">{t('calendarUnavailable')}</option>{['sand','loamy_sand','sandy_loam','loam','silt_loam','silt','sandy_clay_loam','clay_loam','silty_clay_loam','sandy_clay','silty_clay','clay'].map((soil) => <option key={soil} value={soil}>{t(`soilWaterTexture${soil.split('_').map((part) => part.charAt(0).toUpperCase() + part.slice(1)).join('')}`)}</option>)}</select></label>
                 <label className="text-sm font-medium text-stone-700 dark:text-stone-200">{t('soilWaterAwc')}<input type="number" min="1" max="300" step="0.1" value={farmInputs.available_water_capacity_mm_per_m ?? ''} onChange={(event) => setFarmInputs((p) => ({ ...p, available_water_capacity_mm_per_m: event.target.value ? Number(event.target.value) : null }))} className="mt-1 block w-full rounded-xl border border-stone-300 bg-white px-3 py-2 text-sm dark:border-stone-700 dark:bg-stone-900" /><span className="mt-1 block text-xs font-normal text-stone-500 dark:text-stone-400">{t('soilWaterAwcHelp')}</span></label>
@@ -404,7 +404,7 @@ export const CropCalendarPage: React.FC = () => {
                 <label className="text-sm font-medium text-stone-700 dark:text-stone-200">{t('soilWaterIrrigation')}<select value={farmInputs.irrigation_status ?? ''} onChange={(event) => setFarmInputs((p) => ({ ...p, irrigation_status: (event.target.value || null) as FarmerProfile['irrigation_status'] }))} className="mt-1 block w-full rounded-xl border border-stone-300 bg-white px-3 py-2 text-sm dark:border-stone-700 dark:bg-stone-900"><option value="">{t('calendarUnavailable')}</option><option value="unknown">{t('soilWaterIrrigationUnknown')}</option><option value="rainfed">{t('soilWaterRainfed')}</option><option value="irrigated">{t('soilWaterIrrigated')}</option></select></label>
                 <label className="text-sm font-medium text-stone-700 dark:text-stone-200">{t('soilWaterLastIrrigation')}<input type="date" value={farmInputs.last_irrigation_date ?? ''} onChange={(event) => setFarmInputs((p) => ({ ...p, last_irrigation_date: event.target.value || null }))} className="mt-1 block w-full rounded-xl border border-stone-300 bg-white px-3 py-2 text-sm dark:border-stone-700 dark:bg-stone-900" /></label>
                 <label className="text-sm font-medium text-stone-700 dark:text-stone-200">{t('soilWaterLastIrrigationMm')}<input type="number" min="0.1" max="200" step="0.1" value={farmInputs.last_irrigation_mm ?? ''} onChange={(event) => setFarmInputs((p) => ({ ...p, last_irrigation_mm: event.target.value ? Number(event.target.value) : null }))} className="mt-1 block w-full rounded-xl border border-stone-300 bg-white px-3 py-2 text-sm dark:border-stone-700 dark:bg-stone-900" /></label>
-                <div className="flex flex-col items-start justify-end gap-2"><button type="submit" disabled={inputsSaving || !isOnline} className="min-h-10 rounded-xl bg-emerald-800 px-4 text-sm font-semibold text-white hover:bg-emerald-700 disabled:opacity-50">{inputsSaving ? t('loading') : t('soilWaterSave')}</button>{inputsSaved && <span role="status" className="text-sm text-emerald-800 dark:text-emerald-300">{t('soilWaterSaved')}</span>}{inputsSaveError && <span role="alert" className="text-sm text-red-700 dark:text-red-300">{t('soilWaterSaveError')}</span>}</div>
+                <div className="flex w-full flex-col items-stretch justify-end gap-2 sm:items-start"><button type="submit" disabled={inputsSaving || !isOnline} className="min-h-11 w-full rounded-xl bg-emerald-800 px-4 text-sm font-semibold text-white hover:bg-emerald-700 disabled:opacity-50 sm:w-auto">{inputsSaving ? t('loading') : t('soilWaterSave')}</button>{inputsSaved && <span role="status" className="text-sm text-emerald-800 dark:text-emerald-300">{t('soilWaterSaved')}</span>}{inputsSaveError && <span role="alert" className="text-sm text-red-700 dark:text-red-300">{t('soilWaterSaveError')}</span>}</div>
               </form>
             </section>
 

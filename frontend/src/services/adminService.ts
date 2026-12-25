@@ -49,6 +49,12 @@ export interface ExtensionAgentRecord {
   is_active: boolean;
   preferred_language?: 'en' | 'am';
   created_at?: string | null;
+  activation_delivery?: {
+    status: 'pending' | 'dispatching' | 'submitted' | 'failed';
+    channel: 'email' | 'sms' | null;
+    provider: string | null;
+    updated_at: string | null;
+  };
 }
 
 export interface ManualOutbreakPayload {

@@ -805,7 +805,22 @@ export const ProfilePage: React.FC = () => {
                 </div>
                 {pushError && <p className="mt-3 text-xs text-red-700 dark:text-red-300" role="alert">{pushError}</p>}
               </div>
-              <div className="max-w-full overflow-x-auto">
+              <div className="space-y-3 md:hidden">
+                {notificationCategories.map((category) => (
+                  <div key={category} className="rounded-xl border border-stone-200 p-3 dark:border-stone-800">
+                    <p className="text-sm font-semibold text-stone-800 dark:text-stone-200">{t(`notificationCategory_${category}`)}</p>
+                    <div className="mt-3 grid grid-cols-3 gap-2">
+                      {(['in_app', 'sms', 'push'] as const).map((channel) => (
+                        <label key={channel} className="flex min-h-11 items-center justify-center gap-2 rounded-lg bg-stone-50 px-2 text-xs text-stone-700 dark:bg-stone-900 dark:text-stone-300">
+                          <input type="checkbox" disabled={!editing || saving || !isOnline || (channel === 'sms' && !smsOptIn) || (channel === 'push' && pushStatus !== 'enabled')} checked={notificationPreferences.categories[category][channel]} onChange={(event) => setNotificationPreferences((current) => ({ ...current, categories: { ...current.categories, [category]: { ...current.categories[category], [channel]: event.target.checked } } }))} className="h-4 w-4 rounded border-stone-300 text-emerald-800" />
+                          <span>{t(channel === 'in_app' ? 'notificationInApp' : channel === 'sms' ? 'notificationSms' : 'notificationPush')}</span>
+                        </label>
+                      ))}
+                    </div>
+                  </div>
+                ))}
+              </div>
+              <div className="hidden max-w-full overflow-x-auto md:block">
                 <table className="w-full table-fixed text-xs">
                   <thead><tr className="text-left text-stone-500"><th className="w-2/5 break-words py-2 pr-2">{t('notificationCategory')}</th><th className="w-1/5 break-words px-1 py-2">{t('notificationInApp')}</th><th className="w-1/5 break-words px-1 py-2">{t('notificationSms')}</th><th className="w-1/5 break-words px-1 py-2">{t('notificationPush')}</th></tr></thead>
                   <tbody>{notificationCategories.map((category) => (
@@ -871,7 +886,7 @@ export const ProfilePage: React.FC = () => {
                   <p className="mt-1 max-w-xl text-xs leading-relaxed text-red-800 dark:text-red-300">{t('profileDeleteAccountDescription')}</p>
                   {!isOnline && <p className="mt-2 text-xs font-medium text-red-700 dark:text-red-300">{t('profileDeleteAccountOnlineRequired')}</p>}
                 </div>
-                <button type="button" disabled={!isOnline} onClick={() => setDeleteDialogOpen(true)} className="inline-flex shrink-0 items-center justify-center gap-2 rounded-lg bg-red-700 px-4 py-2.5 text-xs font-semibold text-white hover:bg-red-600 disabled:cursor-not-allowed disabled:opacity-50">
+                <button type="button" disabled={!isOnline} onClick={() => setDeleteDialogOpen(true)} className="inline-flex w-full shrink-0 items-center justify-center gap-2 rounded-lg bg-red-700 px-4 py-2.5 text-xs font-semibold text-white hover:bg-red-600 disabled:cursor-not-allowed disabled:opacity-50 sm:w-auto">
                   <Trash2 className="h-4 w-4" /> {t('profileDeleteAccountAction')}
                 </button>
               </div>

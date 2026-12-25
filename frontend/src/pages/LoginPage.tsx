@@ -5,8 +5,6 @@ import {
   AlertCircle,
   Eye,
   EyeOff,
-  Layout,
-  Server,
   WifiOff,
 } from 'lucide-react';
 
@@ -17,7 +15,7 @@ import { useAuth } from '../context/AuthContext';
 import { UserRole } from '../types/api';
 
 export const LoginPage: React.FC = () => {
-  const { t, notify, apiBaseUrl, updateApiBaseUrl } = useApp();
+  const { t, notify } = useApp();
 
   const {
     login,
@@ -32,8 +30,6 @@ export const LoginPage: React.FC = () => {
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
-  const [showApiConfig, setShowApiConfig] = useState(false);
-  const [customApiUrl, setCustomApiUrl] = useState(apiBaseUrl);
 
   const navigateAfterLogin = (role: UserRole) => {
     navigate(getDefaultHomeForRole(role), { replace: true });
@@ -229,104 +225,6 @@ export const LoginPage: React.FC = () => {
             >
               {t('register')}
             </Link>
-            <div className="mt-3">
-              <Link to="/activate-extension-agent" className="font-semibold text-emerald-800 dark:text-emerald-400 hover:underline">
-                Activate an Extension Agent account
-              </Link>
-            </div>
-          </div>
-        </div>
-
-        {/* Backend Endpoint Configuration & Academic Route Inspector */}
-        <div className="mt-6 rounded-xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-[#121A16] p-5 text-xs space-y-4">
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2 text-stone-700 dark:text-stone-300 font-medium">
-              <Server className="w-4 h-4 text-emerald-800 dark:text-emerald-400" />
-
-              <span>Flask API:</span>
-
-              <code className="font-mono text-stone-900 dark:text-stone-100">
-                {apiBaseUrl}
-              </code>
-            </div>
-
-            <button
-              type="button"
-              onClick={() => {
-                setCustomApiUrl(apiBaseUrl);
-                setShowApiConfig((prev) => !prev);
-              }}
-              className="text-emerald-800 dark:text-emerald-400 hover:underline cursor-pointer whitespace-nowrap"
-            >
-              {showApiConfig ? 'Close' : 'Change URL'}
-            </button>
-          </div>
-
-          {showApiConfig && (
-            <div className="flex items-center gap-2 pt-2">
-              <input
-                type="url"
-                value={customApiUrl}
-                onChange={(e) => setCustomApiUrl(e.target.value)}
-                placeholder="http://127.0.0.1:5000"
-                className="flex-1 px-2.5 py-1.5 text-xs font-mono rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-900"
-              />
-
-              <button
-                type="button"
-                onClick={() => {
-                  updateApiBaseUrl(customApiUrl);
-                  setShowApiConfig(false);
-
-                  notify(
-                    `Flask API URL set to ${customApiUrl || 'http://127.0.0.1:5000'}`,
-                    'info'
-                  );
-                }}
-                className="px-3 py-1.5 text-xs font-medium text-white bg-emerald-800 rounded-lg cursor-pointer"
-              >
-                Save
-              </button>
-            </div>
-          )}
-
-          <div className="pt-3 border-t border-stone-200/70 dark:border-stone-800">
-            <div className="flex items-center gap-2 text-stone-700 dark:text-stone-300 font-medium mb-1">
-              <Layout className="w-4 h-4 text-amber-600" />
-
-              <span>Workspace Login Shortcuts</span>
-            </div>
-
-            <p className="text-stone-500 dark:text-stone-400 leading-relaxed mb-3">
-              Choose a workspace below. You must sign in with an account
-              authorized for that workspace before continuing.
-            </p>
-
-            <div className="grid grid-cols-3 gap-2">
-              <button
-                type="button"
-              onClick={() => navigate('/farmer/dashboard')}
-                className="px-2.5 py-1.5 text-xs font-medium rounded-lg border border-stone-200 dark:border-stone-700 hover:bg-stone-100 dark:hover:bg-stone-800 transition-colors cursor-pointer whitespace-nowrap"
-              >
-                Farmer UI
-              </button>
-
-              <button
-                type="button"
-                onClick={() => navigate('/extension/dashboard')}
-                className="px-2.5 py-1.5 text-xs font-medium rounded-lg border border-stone-200 dark:border-stone-700 hover:bg-stone-100 dark:hover:bg-stone-800 transition-colors cursor-pointer whitespace-nowrap"
-              >
-                Extension UI
-              </button>
-
-              <button
-                type="button"
-                onClick={() => navigate('/admin/dashboard')}
-                className="px-2.5 py-1.5 text-xs font-medium rounded-lg border border-stone-200 dark:border-stone-700 hover:bg-stone-100 dark:hover:bg-stone-800 transition-colors cursor-pointer whitespace-nowrap"
-              >
-                Admin UI
-              </button>
-            </div>
           </div>
         </div>
       </div>

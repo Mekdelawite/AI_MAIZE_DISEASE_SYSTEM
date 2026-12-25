@@ -305,6 +305,10 @@ class SMSService:
                 parsed_error = cls._parse_provider_response(
                     response_body
                 )
+                current_app.logger.warning(
+                    "Africa's Talking SMS provider response http_status=%s",
+                    response_status,
+                )
 
                 error_message = (
                     parsed_error.get("message")
@@ -341,16 +345,13 @@ class SMSService:
             parsed_response = cls._parse_provider_response(
                 response_body
             )
-
-            recipients_data = parsed_response.get(
-                "recipients",
-                [],
-            )
-
-            recipient_data = (
-                recipients_data[0]
-                if recipients_data
-                else {}
+            recipients_data = parsed_response.get("recipients", [])
+            recipient_data = recipients_data[0] if recipients_data else {}
+            current_app.logger.info(
+                "Africa's Talking SMS provider response http_status=%s provider_status=%s provider_status_code=%s",
+                response_status,
+                recipient_data.get("status"),
+                recipient_data.get("statusCode"),
             )
 
             status_code = str(
