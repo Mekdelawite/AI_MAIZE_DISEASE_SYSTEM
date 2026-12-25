@@ -6,6 +6,8 @@ import {
   BarChart3,
   Bell,
   Calendar,
+  ChevronLeft,
+  ChevronRight,
   CloudRain,
   CloudSun,
   Droplets,
@@ -69,6 +71,7 @@ export const AppShell: React.FC<{
   const [notificationActionError, setNotificationActionError] = useState(false);
   const [selectedNotificationId, setSelectedNotificationId] = useState<number | null>(null);
   const [queuedCount, setQueuedCount] = useState(0);
+  const [sidebarExpandedByRole, setSidebarExpandedByRole] = useState<Record<string, boolean>>({});
   const navigate = useNavigate();
   const location = useLocation();
   const connectionLabel = t({
@@ -369,6 +372,14 @@ export const AppShell: React.FC<{
     ? localizedTitles[title] || title.replace(/^Diagnosis Record/, 'የምርመራ መዝገብ')
     : title;
   const pageSubtitle = language === 'am' && subtitle ? localizedSubtitles[subtitle] || subtitle : subtitle;
+  const sidebarRoleKey = effectiveRole || 'unknown';
+  const sidebarExpanded = sidebarExpandedByRole[sidebarRoleKey] !== false;
+  const toggleSidebar = () => {
+    setSidebarExpandedByRole((current) => ({
+      ...current,
+      [sidebarRoleKey]: !sidebarExpanded,
+    }));
+  };
 
   const handleLogout = () => {
     logout();
@@ -376,20 +387,35 @@ export const AppShell: React.FC<{
   };
 
   return (
-    <div className="min-h-screen flex bg-[#F7F8F4] dark:bg-[#0C1310] text-[#17231C] dark:text-stone-100">
+    <div className="flex h-screen overflow-x-hidden overflow-y-hidden bg-[#F7F8F4] dark:bg-[#0C1310] text-[#17231C] dark:text-stone-100">
       {/* Desktop Sidebar (260px) */}
-      <aside className="hidden lg:flex lg:flex-col lg:w-[264px] lg:shrink-0 border-r border-stone-200 dark:border-stone-800 bg-white dark:bg-[#101814]">
-        <div className="px-6 py-5 border-b border-stone-200 dark:border-stone-800 flex items-center gap-3">
+      <aside className={`sticky top-0 hidden h-screen shrink-0 overflow-visible border-r border-stone-200 bg-white transition-[width] duration-300 ease-in-out dark:border-stone-800 dark:bg-[#101814] lg:flex lg:flex-col ${
+        sidebarExpanded ? 'lg:w-[264px]' : 'lg:w-[76px]'
+      }`}>
+        <div className={`relative flex items-center border-b border-stone-200 py-5 dark:border-stone-800 ${sidebarExpanded ? 'gap-3 px-6' : 'justify-center px-2'}`}>
           <MaizeLogo className="w-7 h-7 shrink-0" />
           <Link
             to="/"
-            className="text-base font-bold tracking-tight text-emerald-950 dark:text-emerald-200 font-display whitespace-nowrap"
+            className={`text-base font-bold tracking-tight text-emerald-950 dark:text-emerald-200 font-display whitespace-nowrap overflow-hidden transition-opacity duration-200 ${
+              sidebarExpanded ? 'w-auto opacity-100' : 'w-0 opacity-0'
+            }`}
           >
             {t('brandName')}
           </Link>
+          <button
+            type="button"
+            onClick={toggleSidebar}
+            aria-label={sidebarExpanded ? 'Collapse sidebar' : 'Expand sidebar'}
+            title={sidebarExpanded ? 'Collapse sidebar' : 'Expand sidebar'}
+            className="absolute -right-3.5 top-1/2 z-30 inline-flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-full border border-stone-200 bg-white text-stone-600 shadow-sm transition-colors hover:text-emerald-800 dark:border-stone-700 dark:bg-stone-900 dark:text-stone-300"
+          >
+            {sidebarExpanded ? <ChevronLeft className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}
+          </button>
         </div>
 
-        <div className="px-6 py-3.5 border-b border-stone-200/70 dark:border-stone-800/70 text-xs text-stone-600 dark:text-stone-400">
+        <div className={`border-b border-stone-200/70 py-3.5 text-xs text-stone-600 transition-[padding] dark:border-stone-800/70 dark:text-stone-400 ${
+          sidebarExpanded ? 'px-6' : 'hidden'
+        }`}>
           <div className="font-medium text-stone-900 dark:text-stone-100 truncate">
             {user?.full_name || user?.name || user?.phone_number || (language === 'am' ? 'የተረጋገጠ የስራ ቦታ' : 'Authenticated Workspace')}
           </div>
@@ -404,32 +430,39 @@ export const AppShell: React.FC<{
           </div>
         </div>
 
-        <nav className="flex-1 px-3 py-4 space-y-1 overflow-y-auto" aria-label="Workspace navigation">
+        <nav className={`flex-1 space-y-1 overflow-y-auto overflow-x-visible py-4 ${sidebarExpanded ? 'px-3' : 'px-2'}`} aria-label="Workspace navigation">
           {activeNav.map((item) => {
             const Icon = item.icon;
+            const label = t(item.labelKey);
             return (
               <NavLink
                 key={item.to}
                 to={item.to}
+                title={!sidebarExpanded ? label : undefined}
                 className={({ isActive }) =>
-                  `flex items-center gap-3 px-3 py-2.5 rounded-lg text-xs font-medium transition-colors whitespace-nowrap ${
+                  `group relative flex items-center rounded-lg text-xs font-medium transition-colors whitespace-nowrap ${
                     isActive
                       ? 'bg-emerald-900 text-white dark:bg-emerald-800 dark:text-white'
                       : 'text-stone-700 dark:text-stone-300 hover:bg-stone-100 dark:hover:bg-stone-800/70'
-                  }`
+                  } ${sidebarExpanded ? 'gap-3 px-3 py-2.5' : 'justify-center px-2 py-3'}`
                 }
               >
                 <Icon className="w-4 h-4 shrink-0" />
-                <span className="truncate">{t(item.labelKey)}</span>
+                {sidebarExpanded && <span className="truncate">{label}</span>}
+                {!sidebarExpanded && (
+                  <span className="pointer-events-none absolute left-[calc(100%+10px)] z-50 hidden whitespace-nowrap rounded-md bg-stone-900 px-2.5 py-1.5 text-xs font-medium text-white shadow-lg group-hover:block group-focus-visible:block">
+                    {label}
+                  </span>
+                )}
               </NavLink>
             );
           })}
         </nav>
 
         {/* Sidebar Footer Controls */}
-        <div className="p-4 border-t border-stone-200 dark:border-stone-800 space-y-3">
+        <div className={`border-t border-stone-200 dark:border-stone-800 ${sidebarExpanded ? 'p-4 space-y-3' : 'p-2 space-y-2'}`}>
           {/* Language & Theme Switcher */}
-          <div className="flex items-center justify-between gap-2">
+          {sidebarExpanded && <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-1 p-1 rounded-lg bg-stone-100 dark:bg-stone-800 flex-1">
               <button
                 type="button"
@@ -462,9 +495,9 @@ export const AppShell: React.FC<{
             >
               {theme === 'light' ? <Moon className="w-4 h-4" /> : <Sun className="w-4 h-4" />}
             </button>
-          </div>
+          </div>}
 
-          <div className="flex flex-wrap items-center justify-between gap-1 text-xs text-stone-500 dark:text-stone-400 px-1">
+          {sidebarExpanded && <div className="flex flex-wrap items-center justify-between gap-1 text-xs text-stone-500 dark:text-stone-400 px-1">
             <span className={connectionTone}>{connectionLabel}</span>
             {syncStatusLabel && (
               <span className="basis-full text-stone-600 dark:text-stone-400">
@@ -479,8 +512,8 @@ export const AppShell: React.FC<{
                 {queuedCount} {t('pendingDiagnosesLabel')}
               </Link>
             )}
-          </div>
-          {!isOnline && connectionStatus !== 'checking' && (
+          </div>}
+          {sidebarExpanded && !isOnline && connectionStatus !== 'checking' && (
             <p className="px-1 text-[11px] leading-relaxed text-stone-500 dark:text-stone-400">
               {t('offlineFeaturesUnavailable')}
             </p>
@@ -489,16 +522,17 @@ export const AppShell: React.FC<{
           <button
             type="button"
             onClick={handleLogout}
-            className="w-full flex items-center justify-center gap-2 px-3 py-2 text-xs font-medium text-stone-700 dark:text-stone-300 hover:text-red-700 dark:hover:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/30 rounded-lg border border-stone-200 dark:border-stone-800 transition-colors whitespace-nowrap cursor-pointer"
+            title={!sidebarExpanded ? t('signOut') : undefined}
+            className={`w-full flex items-center justify-center text-xs font-medium text-stone-700 dark:text-stone-300 hover:text-red-700 dark:hover:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/30 rounded-lg border border-stone-200 dark:border-stone-800 transition-colors whitespace-nowrap cursor-pointer ${sidebarExpanded ? 'gap-2 px-3 py-2' : 'h-10 p-0'}`}
           >
             <LogOut className="w-3.5 h-3.5" />
-            <span>{t('signOut')}</span>
+            {sidebarExpanded && <span>{t('signOut')}</span>}
           </button>
         </div>
       </aside>
 
       {/* Main Content Area */}
-      <div className="flex-1 flex flex-col min-w-0">
+      <div className="flex h-screen flex-1 flex-col min-w-0 overflow-x-hidden overflow-y-auto">
         {/* Top Header */}
         <header className={`sticky top-0 z-20 flex min-h-16 items-center justify-between gap-2 px-4 py-2.5 sm:gap-4 sm:px-6 ${effectiveRole === 'farmer' ? 'flex-wrap border-b border-stone-200/70 bg-[#F7F8F4]/95 dark:border-stone-800 dark:bg-[#0C1310]/95' : 'border-b border-stone-200 bg-[#FAF8F5]/95 dark:border-stone-800 dark:bg-[#0C1310]/95'}`}>
           {effectiveRole === 'farmer' && (
