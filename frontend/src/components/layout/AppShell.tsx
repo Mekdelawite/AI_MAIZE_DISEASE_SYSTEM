@@ -63,6 +63,10 @@ export const AppShell: React.FC<{
   } = useApp();
   const { user, effectiveRole, routePreviewRole, setRoutePreviewRole, logout } = useAuth();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [mobileProfileOpen, setMobileProfileOpen] = useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(
+    () => localStorage.getItem('maizecare.sidebarCollapsed') === 'true',
+  );
   const [notificationCount, setNotificationCount] = useState(0);
   const [notificationPanelOpen, setNotificationPanelOpen] = useState(false);
   const [notifications, setNotifications] = useState<FarmerNotification[]>([]);
@@ -71,7 +75,6 @@ export const AppShell: React.FC<{
   const [notificationActionError, setNotificationActionError] = useState(false);
   const [selectedNotificationId, setSelectedNotificationId] = useState<number | null>(null);
   const [queuedCount, setQueuedCount] = useState(0);
-  const [sidebarExpandedByRole, setSidebarExpandedByRole] = useState<Record<string, boolean>>({});
   const navigate = useNavigate();
   const location = useLocation();
   const connectionLabel = t({
@@ -294,8 +297,17 @@ export const AppShell: React.FC<{
 
   React.useEffect(() => {
     setMobileMenuOpen(false);
+    setMobileProfileOpen(false);
     setNotificationPanelOpen(false);
   }, [location.pathname]);
+
+  const toggleSidebar = () => {
+    setSidebarCollapsed((collapsed) => {
+      const next = !collapsed;
+      localStorage.setItem('maizecare.sidebarCollapsed', String(next));
+      return next;
+    });
+  };
 
   const farmerNav: NavItem[] = [
     { to: '/farmer/dashboard', labelKey: 'navDashboard', icon: LayoutDashboard },
@@ -337,10 +349,10 @@ export const AppShell: React.FC<{
       : farmerNav;
   const mobileFarmerNav = [
     { to: '/farmer/dashboard', labelKey: 'mobileNavHome', icon: LayoutDashboard, active: location.pathname === '/farmer/dashboard' },
-    { to: '/farmer/diagnose', labelKey: 'mobileNavDiagnose', icon: ScanLine, active: location.pathname.startsWith('/farmer/diagnose') },
+    { to: '/farmer/weather', labelKey: 'navWeather', icon: CloudSun, active: location.pathname === '/farmer/weather', important: true },
+    { to: '/farmer/diagnose', labelKey: 'mobileNavDiagnose', icon: ScanLine, active: location.pathname.startsWith('/farmer/diagnose'), primary: true },
+    { to: '/farmer/history', labelKey: 'navHistory', icon: History, active: location.pathname.startsWith('/farmer/history') },
     { to: '/farmer/calendar', labelKey: 'mobileNavCalendar', icon: Calendar, active: location.pathname === '/farmer/calendar' },
-    { to: '', labelKey: 'mobileNavAlerts', icon: Bell, active: notificationPanelOpen },
-    { to: '/farmer/profile', labelKey: 'mobileNavProfile', icon: User, active: location.pathname === '/farmer/profile' },
   ];
 
   const roleLabel = language === 'am'
@@ -372,14 +384,6 @@ export const AppShell: React.FC<{
     ? localizedTitles[title] || title.replace(/^Diagnosis Record/, 'የምርመራ መዝገብ')
     : title;
   const pageSubtitle = language === 'am' && subtitle ? localizedSubtitles[subtitle] || subtitle : subtitle;
-  const sidebarRoleKey = effectiveRole || 'unknown';
-  const sidebarExpanded = sidebarExpandedByRole[sidebarRoleKey] !== false;
-  const toggleSidebar = () => {
-    setSidebarExpandedByRole((current) => ({
-      ...current,
-      [sidebarRoleKey]: !sidebarExpanded,
-    }));
-  };
 
   const handleLogout = () => {
     logout();
@@ -387,39 +391,41 @@ export const AppShell: React.FC<{
   };
 
   return (
-    <div className="flex h-screen overflow-x-hidden overflow-y-hidden bg-[#F7F8F4] dark:bg-[#0C1310] text-[#17231C] dark:text-stone-100">
+    <div className={`min-h-screen flex ${effectiveRole === 'farmer' ? 'bg-[#F4F7F5]' : 'bg-[#F7F8F4]'} dark:bg-[#0C1310] text-[#17231C] dark:text-stone-100`}>
       {/* Desktop Sidebar (260px) */}
-      <aside className={`sticky top-0 hidden h-screen shrink-0 overflow-visible border-r border-stone-200 bg-white transition-[width] duration-300 ease-in-out dark:border-stone-800 dark:bg-[#101814] lg:flex lg:flex-col ${
-        sidebarExpanded ? 'lg:w-[264px]' : 'lg:w-[76px]'
-      }`}>
-        <div className={`relative flex items-center border-b border-stone-200 py-5 dark:border-stone-800 ${sidebarExpanded ? 'gap-3 px-6' : 'justify-center px-2'}`}>
+      <aside className={`hidden lg:flex lg:flex-col fixed inset-y-0 left-0 z-30 border-r border-stone-200 dark:border-stone-800 transition-[width] duration-200 ${effectiveRole === 'farmer' ? 'border-emerald-950 bg-[#0F4C3A] text-white' : 'bg-white dark:bg-[#101814]'} ${sidebarCollapsed ? 'w-[72px]' : effectiveRole === 'farmer' ? 'w-[224px]' : 'w-[264px]'}`}>
+        <div className={`h-[70px] border-b border-stone-200 dark:border-stone-800 flex items-center ${sidebarCollapsed ? 'justify-center' : 'px-6 gap-3'}`}>
           <MaizeLogo className="w-7 h-7 shrink-0" />
-          <Link
-            to="/"
-            className={`text-base font-bold tracking-tight text-emerald-950 dark:text-emerald-200 font-display whitespace-nowrap overflow-hidden transition-opacity duration-200 ${
-              sidebarExpanded ? 'w-auto opacity-100' : 'w-0 opacity-0'
-            }`}
-          >
-            {t('brandName')}
-          </Link>
+          {!sidebarCollapsed && (
+            <Link
+              to="/"
+                className={`min-w-0 flex-1 text-base font-bold tracking-tight font-display whitespace-nowrap ${effectiveRole === 'farmer' ? 'text-white' : 'text-emerald-950 dark:text-emerald-200'}`}
+            >
+              {t('brandName')}
+            </Link>
+          )}
           <button
             type="button"
             onClick={toggleSidebar}
-            aria-label={sidebarExpanded ? 'Collapse sidebar' : 'Expand sidebar'}
-            title={sidebarExpanded ? 'Collapse sidebar' : 'Expand sidebar'}
-            className="absolute -right-3.5 top-1/2 z-30 inline-flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-full border border-stone-200 bg-white text-stone-600 shadow-sm transition-colors hover:text-emerald-800 dark:border-stone-700 dark:bg-stone-900 dark:text-stone-300"
+            className={`absolute top-4 p-2 rounded-lg border border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-900 text-stone-600 dark:text-stone-300 shadow-sm hover:bg-stone-100 dark:hover:bg-stone-800 ${sidebarCollapsed ? 'left-[56px]' : effectiveRole === 'farmer' ? 'left-[208px]' : 'left-[248px]'}`}
+            aria-label={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+            title={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
           >
-            {sidebarExpanded ? <ChevronLeft className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}
+            {sidebarCollapsed ? <ChevronRight className="w-4 h-4" /> : <ChevronLeft className="w-4 h-4" />}
           </button>
         </div>
 
-        <div className={`border-b border-stone-200/70 py-3.5 text-xs text-stone-600 transition-[padding] dark:border-stone-800/70 dark:text-stone-400 ${
-          sidebarExpanded ? 'px-6' : 'hidden'
-        }`}>
-          <div className="font-medium text-stone-900 dark:text-stone-100 truncate">
+        <div className={`border-b border-stone-200/70 dark:border-stone-800/70 text-xs text-stone-600 dark:text-stone-400 ${sidebarCollapsed ? 'px-2 py-3.5' : 'px-6 py-3.5'}`}>
+          {sidebarCollapsed ? (
+            <div className="flex justify-center">
+              <User className="w-5 h-5" />
+            </div>
+          ) : (
+            <>
+          <div className={`font-medium truncate ${effectiveRole === 'farmer' ? 'text-white' : 'text-stone-900 dark:text-stone-100'}`}>
             {user?.full_name || user?.name || user?.phone_number || (language === 'am' ? 'የተረጋገጠ የስራ ቦታ' : 'Authenticated Workspace')}
           </div>
-          <div className="mt-0.5 flex items-center gap-1.5 text-stone-500 dark:text-stone-400">
+          <div className={`mt-0.5 flex items-center gap-1.5 ${effectiveRole === 'farmer' ? 'text-emerald-50' : 'text-stone-500 dark:text-stone-400'}`}>
             <span>{roleLabel}</span>
             {user?.region && (
               <>
@@ -428,49 +434,65 @@ export const AppShell: React.FC<{
               </>
             )}
           </div>
+            </>
+          )}
         </div>
 
-        <nav className={`flex-1 space-y-1 overflow-y-auto overflow-x-visible py-4 ${sidebarExpanded ? 'px-3' : 'px-2'}`} aria-label="Workspace navigation">
+        <nav className={`flex-1 px-3 py-4 space-y-1 overflow-visible ${sidebarCollapsed ? 'overflow-x-hidden' : ''}`} aria-label="Workspace navigation">
           {activeNav.map((item) => {
             const Icon = item.icon;
-            const label = t(item.labelKey);
             return (
               <NavLink
                 key={item.to}
                 to={item.to}
-                title={!sidebarExpanded ? label : undefined}
                 className={({ isActive }) =>
-                  `group relative flex items-center rounded-lg text-xs font-medium transition-colors whitespace-nowrap ${
+                  `flex items-center gap-3 py-2.5 rounded-lg text-xs font-medium transition-colors whitespace-nowrap ${sidebarCollapsed ? 'justify-center px-2' : 'px-3'} ${
                     isActive
-                      ? 'bg-emerald-900 text-white dark:bg-emerald-800 dark:text-white'
-                      : 'text-stone-700 dark:text-stone-300 hover:bg-stone-100 dark:hover:bg-stone-800/70'
-                  } ${sidebarExpanded ? 'gap-3 px-3 py-2.5' : 'justify-center px-2 py-3'}`
+                      ? effectiveRole === 'farmer'
+                        ? 'bg-white text-[#0F4C3A] shadow-sm'
+                        : 'bg-emerald-900 text-white dark:bg-emerald-800 dark:text-white'
+                      : effectiveRole === 'farmer'
+                        ? 'text-emerald-50 hover:bg-white/10'
+                        : 'text-stone-700 dark:text-stone-300 hover:bg-stone-100 dark:hover:bg-stone-800/70'
+                  }`
                 }
               >
                 <Icon className="w-4 h-4 shrink-0" />
-                {sidebarExpanded && <span className="truncate">{label}</span>}
-                {!sidebarExpanded && (
-                  <span className="pointer-events-none absolute left-[calc(100%+10px)] z-50 hidden whitespace-nowrap rounded-md bg-stone-900 px-2.5 py-1.5 text-xs font-medium text-white shadow-lg group-hover:block group-focus-visible:block">
-                    {label}
-                  </span>
-                )}
+                {!sidebarCollapsed && <span className="truncate">{effectiveRole === 'farmer' ? ({
+                  navDashboard: 'ዳሽቦርድ',
+                  navDiagnose: 'መርምር',
+                  navHistory: 'ታሪክ',
+                  navWeather: 'የአየር ሁኔታ',
+                  navCalendar: 'የጊዜ ሰሌዳ',
+                  navDiscussion: 'ውይይት',
+                } as Record<string,string>)[item.labelKey] || t(item.labelKey) : t(item.labelKey)}</span>}
               </NavLink>
             );
           })}
         </nav>
 
         {/* Sidebar Footer Controls */}
-        <div className={`border-t border-stone-200 dark:border-stone-800 ${sidebarExpanded ? 'p-4 space-y-3' : 'p-2 space-y-2'}`}>
+        <div className={`border-t border-stone-200 dark:border-stone-800 space-y-3 ${sidebarCollapsed ? 'p-2' : 'p-4'}`}>
           {/* Language & Theme Switcher */}
-          {sidebarExpanded && <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-1 p-1 rounded-lg bg-stone-100 dark:bg-stone-800 flex-1">
+          {sidebarCollapsed ? (
+            <button
+              type="button"
+              onClick={toggleTheme}
+              aria-label={theme === 'light' ? t('darkTheme') : t('lightTheme')}
+              className={`mx-auto p-2 rounded-lg border cursor-pointer flex ${effectiveRole === 'farmer' ? 'border-white/30 text-white hover:bg-white/10' : 'border-stone-200 dark:border-stone-700 text-stone-700 dark:text-stone-300 hover:bg-stone-100 dark:hover:bg-stone-800'}`}
+            >
+              {theme === 'light' ? <Moon className="w-4 h-4" /> : <Sun className="w-4 h-4" />}
+            </button>
+          ) : (
+          <div className="flex items-center justify-between gap-2">
+            <div className={`flex items-center gap-1 p-1 rounded-lg flex-1 ${effectiveRole === 'farmer' ? 'bg-white/10' : 'bg-stone-100 dark:bg-stone-800'}`}>
               <button
                 type="button"
                 onClick={() => setLanguage('en')}
                 className={`flex-1 py-1 text-xs font-medium rounded-md transition-colors whitespace-nowrap cursor-pointer ${
                   language === 'en'
-                    ? 'bg-white dark:bg-stone-900 text-stone-900 dark:text-stone-100 shadow-xs'
-                    : 'text-stone-600 dark:text-stone-400'
+                    ? effectiveRole === 'farmer' ? 'bg-white text-[#0F4C3A] shadow-xs' : 'bg-white dark:bg-stone-900 text-stone-900 dark:text-stone-100 shadow-xs'
+                    : effectiveRole === 'farmer' ? 'text-emerald-50' : 'text-stone-600 dark:text-stone-400'
                 }`}
               >
                 EN
@@ -480,8 +502,8 @@ export const AppShell: React.FC<{
                 onClick={() => setLanguage('am')}
                 className={`flex-1 py-1 text-xs font-medium rounded-md transition-colors whitespace-nowrap cursor-pointer ${
                   language === 'am'
-                    ? 'bg-white dark:bg-stone-900 text-stone-900 dark:text-stone-100 shadow-xs'
-                    : 'text-stone-600 dark:text-stone-400'
+                    ? effectiveRole === 'farmer' ? 'bg-white text-[#0F4C3A] shadow-xs' : 'bg-white dark:bg-stone-900 text-stone-900 dark:text-stone-100 shadow-xs'
+                    : effectiveRole === 'farmer' ? 'text-emerald-50' : 'text-stone-600 dark:text-stone-400'
                 }`}
               >
                 አማርኛ
@@ -491,13 +513,14 @@ export const AppShell: React.FC<{
               type="button"
               onClick={toggleTheme}
               aria-label={theme === 'light' ? t('darkTheme') : t('lightTheme')}
-              className="p-2 rounded-lg border border-stone-200 dark:border-stone-700 text-stone-700 dark:text-stone-300 hover:bg-stone-100 dark:hover:bg-stone-800 cursor-pointer"
+              className={`p-2 rounded-lg border cursor-pointer ${effectiveRole === 'farmer' ? 'border-white/30 text-white hover:bg-white/10' : 'border-stone-200 dark:border-stone-700 text-stone-700 dark:text-stone-300 hover:bg-stone-100 dark:hover:bg-stone-800'}`}
             >
               {theme === 'light' ? <Moon className="w-4 h-4" /> : <Sun className="w-4 h-4" />}
             </button>
-          </div>}
+          </div>
+          )}
 
-          {sidebarExpanded && <div className="flex flex-wrap items-center justify-between gap-1 text-xs text-stone-500 dark:text-stone-400 px-1">
+          {!sidebarCollapsed && <div className={`flex flex-wrap items-center justify-between gap-1 text-xs px-1 ${effectiveRole === 'farmer' ? 'text-emerald-50' : 'text-stone-500 dark:text-stone-400'}`}>
             <span className={connectionTone}>{connectionLabel}</span>
             {syncStatusLabel && (
               <span className="basis-full text-stone-600 dark:text-stone-400">
@@ -513,7 +536,7 @@ export const AppShell: React.FC<{
               </Link>
             )}
           </div>}
-          {sidebarExpanded && !isOnline && connectionStatus !== 'checking' && (
+          {!sidebarCollapsed && !isOnline && connectionStatus !== 'checking' && (
             <p className="px-1 text-[11px] leading-relaxed text-stone-500 dark:text-stone-400">
               {t('offlineFeaturesUnavailable')}
             </p>
@@ -522,19 +545,27 @@ export const AppShell: React.FC<{
           <button
             type="button"
             onClick={handleLogout}
-            title={!sidebarExpanded ? t('signOut') : undefined}
-            className={`w-full flex items-center justify-center text-xs font-medium text-stone-700 dark:text-stone-300 hover:text-red-700 dark:hover:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/30 rounded-lg border border-stone-200 dark:border-stone-800 transition-colors whitespace-nowrap cursor-pointer ${sidebarExpanded ? 'gap-2 px-3 py-2' : 'h-10 p-0'}`}
+            className={`w-full flex items-center justify-center gap-2 py-2 text-xs font-medium rounded-lg border transition-colors whitespace-nowrap cursor-pointer ${effectiveRole === 'farmer' ? 'border-white/30 text-white hover:bg-red-500/20' : 'text-stone-700 dark:text-stone-300 hover:text-red-700 dark:hover:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/30 border-stone-200 dark:border-stone-800'} ${sidebarCollapsed ? 'px-2' : 'px-3'}`}
           >
             <LogOut className="w-3.5 h-3.5" />
-            {sidebarExpanded && <span>{t('signOut')}</span>}
+            {!sidebarCollapsed && <span>{t('signOut')}</span>}
           </button>
         </div>
       </aside>
 
       {/* Main Content Area */}
-      <div className="flex h-screen flex-1 flex-col min-w-0 overflow-x-hidden overflow-y-auto">
+      <div className={`flex-1 flex flex-col min-w-0 transition-[margin-left] duration-200 ${sidebarCollapsed ? 'lg:ml-[72px]' : effectiveRole === 'farmer' ? 'lg:ml-[224px]' : 'lg:ml-[264px]'}`}>
         {/* Top Header */}
-        <header className={`sticky top-0 z-20 flex min-h-16 items-center justify-between gap-2 px-4 py-2.5 sm:gap-4 sm:px-6 ${effectiveRole === 'farmer' ? 'flex-wrap border-b border-stone-200/70 bg-[#F7F8F4]/95 dark:border-stone-800 dark:bg-[#0C1310]/95' : 'border-b border-stone-200 bg-[#FAF8F5]/95 dark:border-stone-800 dark:bg-[#0C1310]/95'}`}>
+        <header className={`${effectiveRole === 'farmer' ? `fixed inset-x-0 top-0 z-40 md:relative md:inset-auto md:top-auto md:sticky md:z-20 lg:fixed lg:right-0 lg:top-0 ${sidebarCollapsed ? 'lg:left-[72px]' : 'lg:left-[224px]'}` : 'sticky top-0 z-20'} flex min-h-16 items-center justify-between gap-2 px-4 py-2.5 sm:gap-4 sm:px-6 ${effectiveRole === 'farmer' ? 'flex-wrap border-b border-slate-100 bg-white/95 dark:border-stone-800 dark:bg-[#0C1310]/95' : 'border-b border-stone-200 bg-[#FAF8F5]/95 dark:border-stone-800 dark:bg-[#0C1310]/95'}`}>
+          {effectiveRole === 'farmer' && (
+            <div className="hidden min-w-0 items-center gap-3 lg:flex">
+              <MaizeLogo className="h-8 w-8 shrink-0" />
+              <span className="font-bold text-slate-900 dark:text-stone-100">MaizeCare AI</span>
+              <span className={`rounded-full px-2.5 py-1 text-[10px] font-semibold ${isOnline ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-800'}`}>
+                • {isOnline ? (language === 'am' ? 'በመስመር ላይ' : 'Online') : 'Offline'}
+              </span>
+            </div>
+          )}
           {effectiveRole === 'farmer' && (
             <Link to="/farmer/dashboard" className="flex min-w-0 items-center gap-2.5 rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-700 lg:hidden" aria-label={t('brandName')}>
               <MaizeLogo className="h-8 w-8 shrink-0" />
@@ -560,6 +591,13 @@ export const AppShell: React.FC<{
           </div>
 
           <div className="flex min-w-0 shrink-0 items-center gap-1.5 sm:gap-3">
+            {effectiveRole === 'farmer' && (
+              <input
+                type="search"
+                placeholder={language === 'am' ? 'ፈልግ...' : 'Search...'}
+                className="hidden h-10 w-48 rounded-full border border-slate-100 bg-slate-50 px-4 text-xs text-slate-700 outline-none focus:border-emerald-300 focus:ring-2 focus:ring-emerald-100 lg:block"
+              />
+            )}
             {effectiveRole && (
               <div className="relative">
                 <button
@@ -690,13 +728,25 @@ export const AppShell: React.FC<{
               </div>
             )}
             {effectiveRole === 'farmer' && !actions && (
-              <Link
-                to="/farmer/profile"
+              <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  if (window.matchMedia('(max-width: 767px)').matches) {
+                    setMobileProfileOpen(true);
+                  } else {
+                    navigate('/farmer/profile');
+                  }
+                }}
                 aria-label={t('navProfile')}
-                className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-emerald-100 text-[#14532D] transition-colors hover:bg-emerald-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-700 dark:bg-emerald-950 dark:text-emerald-200 dark:hover:bg-emerald-900 lg:hidden"
+                className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-emerald-100 text-sm font-bold text-[#14532D] transition-colors hover:bg-emerald-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-700 dark:bg-emerald-950 dark:text-emerald-200 dark:hover:bg-emerald-900"
               >
-                <User className="h-5 w-5" aria-hidden="true" />
-              </Link>
+                {(user?.full_name || user?.name || user?.phone_number || 'F').trim().charAt(0).toUpperCase()}
+              </button>
+              <span className="hidden max-w-24 truncate text-xs font-semibold text-slate-700 lg:block">
+                {user?.full_name || user?.name || 'Farmer'}
+              </span>
+              </div>
             )}
             {effectiveRole !== 'farmer' && actions}
           </div>
@@ -709,7 +759,7 @@ export const AppShell: React.FC<{
 
         {effectiveRole && (
           <div
-            className="border-b border-stone-200/70 bg-white/80 px-4 py-2.5 text-xs dark:border-stone-800 dark:bg-[#101814]/80 sm:px-6 lg:hidden"
+            className="fixed inset-x-0 top-16 z-30 border-b border-stone-200/70 bg-white/95 px-4 py-2 text-xs dark:border-stone-800 dark:bg-[#101814]/95 md:relative md:inset-auto md:top-auto md:px-6 lg:hidden"
             role="status"
             aria-live="polite"
           >
@@ -739,11 +789,6 @@ export const AppShell: React.FC<{
                   </Link>
                 )}
               </div>
-              {!isOnline && connectionStatus !== 'checking' && (
-                <p className="basis-full text-stone-600 dark:text-stone-400">
-                  {t('offlineFeaturesUnavailable')}
-                </p>
-              )}
             </div>
           </div>
         )}
@@ -824,7 +869,7 @@ export const AppShell: React.FC<{
         )}
 
         {/* Page Viewport */}
-        <main className={`flex-1 min-w-0 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 pt-5 sm:pt-8 ${effectiveRole === 'farmer' ? 'pb-[calc(6rem+env(safe-area-inset-bottom))] lg:pb-8' : 'pb-5 sm:pb-8'}`}>
+        <main className={`flex-1 min-w-0 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 ${effectiveRole === 'farmer' ? 'pt-[7.25rem] md:pt-5 lg:pt-[6rem] pb-24 md:pb-6' : 'pt-5 pb-5 sm:pt-8 sm:pb-8'}`}>
           <div className="mb-6 flex min-w-0 flex-col gap-3 sm:mb-8 sm:flex-row sm:items-end sm:justify-between sm:gap-4">
             <div>
               <h1 className="break-words text-2xl font-bold tracking-tight text-[#17231C] dark:text-stone-100 font-display sm:text-3xl">
@@ -853,50 +898,109 @@ export const AppShell: React.FC<{
       {effectiveRole === 'farmer' && (
         <nav
           aria-label={language === 'am' ? 'የአርሶ አደር ዋና ዳሰሳ' : 'Farmer primary navigation'}
-          className="fixed inset-x-0 bottom-0 z-40 border-t border-stone-200/80 bg-white/95 px-1 pt-1.5 pb-[max(env(safe-area-inset-bottom),0.35rem)] shadow-[0_-8px_24px_rgba(28,25,23,0.08)] backdrop-blur-xl dark:border-stone-800 dark:bg-[#101814]/95 lg:hidden"
+          className="fixed inset-x-0 bottom-0 z-40 border-t border-stone-200/80 bg-white/95 px-2 pt-2 pb-[max(env(safe-area-inset-bottom),0.35rem)] shadow-[0_-8px_24px_rgba(28,25,23,0.08)] backdrop-blur-xl dark:border-stone-800 dark:bg-[#101814]/95 lg:hidden"
         >
-          <div className="mx-auto grid max-w-xl grid-cols-5 gap-1">
-            {mobileFarmerNav.map(({ to, labelKey, icon: Icon, active }) => (
-              to ? (
+          <div className="mx-auto grid max-w-xl grid-cols-5 items-end gap-1">
+            {mobileFarmerNav.map(({ to, labelKey, icon: Icon, active, primary, important }) => {
+              const mobileLabel =
+                to === '/farmer/dashboard'
+                  ? (language === 'am' ? 'ዳሽቦርድ' : 'Dashboard')
+                  : to === '/farmer/weather'
+                    ? (language === 'am' ? 'የአየር ሁኔታ' : 'Weather')
+                  : to === '/farmer/diagnose'
+                    ? (language === 'am' ? 'መርምር' : 'Scan Leaf')
+                    : to === '/farmer/history'
+                      ? (language === 'am' ? 'ታሪክ' : 'History')
+                      : (language === 'am' ? 'ቀን መቁጠሪያ' : 'Calendar');
+              return (
                 <NavLink
                   key={to}
                   to={to}
-                  aria-label={t(labelKey)}
-                  className={`flex min-h-12 flex-col items-center justify-center gap-1 rounded-xl px-1 text-[10px] font-semibold leading-tight transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-700 dark:focus-visible:ring-emerald-400 ${
-                    active
-                      ? 'bg-emerald-50 text-emerald-900 dark:bg-emerald-950/60 dark:text-emerald-200'
-                      : 'text-stone-500 hover:bg-stone-100 dark:text-stone-400 dark:hover:bg-stone-800'
+                  aria-label={mobileLabel}
+                  className={`${primary ? 'relative -translate-y-3' : 'relative'} flex min-h-11 flex-col items-center justify-center gap-1 rounded-full px-1 text-[10px] font-semibold leading-tight transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-700 dark:focus-visible:ring-emerald-400 ${
+                    primary
+                      ? `mx-auto h-16 w-16 min-h-16 rounded-full bg-emerald-700 text-white shadow-xl shadow-emerald-900/40 ring-4 ${active ? 'scale-105 ring-lime-200 dark:ring-lime-700' : 'ring-white dark:ring-[#101814]'}`
+                      : active
+                        ? 'mx-auto h-11 w-11 bg-emerald-100 text-emerald-900 dark:bg-emerald-950/70 dark:text-emerald-200'
+                        : important
+                          ? 'mx-auto h-11 w-11 bg-amber-100 text-amber-800 ring-1 ring-amber-200 dark:bg-amber-950/60 dark:text-amber-200 dark:ring-amber-900'
+                          : 'mx-auto h-11 w-11 bg-stone-50 text-stone-500 hover:bg-stone-100 dark:bg-stone-900 dark:text-stone-400 dark:hover:bg-stone-800'
                   }`}
                 >
-                  <Icon className="h-5 w-5" aria-hidden="true" />
-                  <span className="max-w-full truncate">{t(labelKey)}</span>
-                </NavLink>
-              ) : (
-                <button
-                  key={labelKey}
-                  type="button"
-                  onClick={toggleNotificationPanel}
-                  aria-label={t(labelKey)}
-                  aria-expanded={notificationPanelOpen}
-                  aria-controls="farmer-notification-center"
-                  className={`relative flex min-h-12 flex-col items-center justify-center gap-1 rounded-xl px-1 text-[10px] font-semibold leading-tight transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-700 dark:focus-visible:ring-emerald-400 ${
-                    active
-                      ? 'bg-emerald-50 text-emerald-900 dark:bg-emerald-950/60 dark:text-emerald-200'
-                      : 'text-stone-500 hover:bg-stone-100 dark:text-stone-400 dark:hover:bg-stone-800'
-                  }`}
-                >
-                  <Icon className="h-5 w-5" aria-hidden="true" />
-                  <span className="max-w-full truncate">{t(labelKey)}</span>
-                  {notificationCount > 0 && (
-                    <span className="absolute right-2 top-0.5 min-w-4 rounded-full bg-rose-600 px-1 text-[9px] leading-4 text-white">
-                      {notificationCount > 99 ? '99+' : notificationCount}
-                    </span>
+                  {!primary && active && (
+                    <span className="absolute -top-1 h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-700 dark:bg-emerald-300" aria-hidden="true" />
                   )}
-                </button>
-              )
-            ))}
+                  <Icon className={`${primary ? 'h-7 w-7' : 'h-5 w-5'} ${active ? 'scale-110' : ''} transition-transform`} aria-hidden="true" />
+                  <span className={primary ? 'absolute top-full mt-1 whitespace-nowrap text-[9px] text-emerald-900 dark:text-emerald-200' : 'sr-only'}>{mobileLabel}</span>
+                </NavLink>
+              );
+            })}
           </div>
         </nav>
+      )}
+
+      {effectiveRole === 'farmer' && mobileProfileOpen && (
+        <div className="fixed inset-0 z-[70] md:hidden" role="dialog" aria-modal="true" aria-label={t('navProfile')}>
+          <button
+            type="button"
+            className="absolute inset-0 h-full w-full bg-black/40"
+            onClick={() => setMobileProfileOpen(false)}
+            aria-label="Close profile menu"
+          />
+          <section className="absolute inset-x-0 bottom-0 max-h-[85vh] overflow-y-auto rounded-t-3xl bg-white px-5 pb-[max(env(safe-area-inset-bottom),1.25rem)] pt-3 shadow-2xl dark:bg-[#101814]">
+            <div className="mx-auto mb-4 h-1.5 w-12 rounded-full bg-stone-300 dark:bg-stone-700" />
+            <div className="flex items-center gap-3 border-b border-stone-200 pb-4 dark:border-stone-800">
+              <span className="flex h-12 w-12 items-center justify-center rounded-full bg-emerald-100 text-lg font-bold text-emerald-900 dark:bg-emerald-950 dark:text-emerald-200">
+                {(user?.full_name || user?.name || 'F').trim().charAt(0).toUpperCase()}
+              </span>
+              <div className="min-w-0">
+                <p className="truncate font-semibold text-stone-900 dark:text-stone-100">
+                  {user?.full_name || user?.name || user?.phone_number || 'Farmer'}
+                </p>
+                <p className="mt-0.5 text-xs text-stone-500 dark:text-stone-400">
+                  {user?.kebele || user?.woreda || 'Abobo'}, {user?.region || 'Gambela'}
+                </p>
+              </div>
+            </div>
+
+            <div className="divide-y divide-stone-100 dark:divide-stone-800">
+              <Link to="/farmer/profile" onClick={() => setMobileProfileOpen(false)} className="flex min-h-12 items-center gap-3 py-3 text-sm font-medium text-stone-700 dark:text-stone-300">
+                <User className="h-5 w-5 text-emerald-700 dark:text-emerald-400" />
+                {language === 'am' ? 'የገበሬ መገለጫ' : 'Profile Settings'}
+              </Link>
+              <Link to="/messages" onClick={() => setMobileProfileOpen(false)} className="flex min-h-12 items-center gap-3 py-3 text-sm font-medium text-stone-700 dark:text-stone-300">
+                <MessageSquare className="h-5 w-5 text-emerald-700 dark:text-emerald-400" />
+                {language === 'am' ? 'የግል መልዕክቶች' : 'Private Messages'}
+              </Link>
+              <Link to="/farmer/discussion" onClick={() => setMobileProfileOpen(false)} className="flex min-h-12 items-center gap-3 py-3 text-sm font-medium text-stone-700 dark:text-stone-300">
+                <Users className="h-5 w-5 text-emerald-700 dark:text-emerald-400" />
+                {language === 'am' ? 'የውይይት መድረክ' : 'Community'}
+              </Link>
+            </div>
+
+            <div className="mt-4 flex items-center gap-2">
+              <button type="button" onClick={() => setLanguage('en')} className={`min-h-11 flex-1 rounded-lg border text-xs font-semibold ${language === 'en' ? 'border-emerald-700 bg-emerald-50 text-emerald-900 dark:bg-emerald-950 dark:text-emerald-200' : 'border-stone-200 text-stone-600 dark:border-stone-700 dark:text-stone-300'}`}>EN</button>
+              <button type="button" onClick={() => setLanguage('am')} className={`min-h-11 flex-1 rounded-lg border text-xs font-semibold ${language === 'am' ? 'border-emerald-700 bg-emerald-50 text-emerald-900 dark:bg-emerald-950 dark:text-emerald-200' : 'border-stone-200 text-stone-600 dark:border-stone-700 dark:text-stone-300'}`}>አማርኛ</button>
+              <button type="button" onClick={toggleTheme} aria-label={theme === 'light' ? t('darkTheme') : t('lightTheme')} className="flex h-11 w-11 items-center justify-center rounded-lg border border-stone-200 text-stone-700 dark:border-stone-700 dark:text-stone-300">
+                {theme === 'light' ? <Moon className="h-5 w-5" /> : <Sun className="h-5 w-5" />}
+              </button>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => {
+                if (window.confirm(language === 'am' ? 'እርግጠኛ ነዎት መውጣት ይፈልጋሉ?' : 'Are you sure you want to log out?')) {
+                  setMobileProfileOpen(false);
+                  handleLogout();
+                }
+              }}
+              className="mt-5 flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-red-50 text-sm font-semibold text-red-700 dark:bg-red-950/40 dark:text-red-300"
+            >
+              <LogOut className="h-4 w-4" />
+              {language === 'am' ? 'ውጣ' : 'Logout'}
+            </button>
+          </section>
+        </div>
       )}
     </div>
   );

@@ -23,6 +23,7 @@ interface AppContextValue {
   setLanguage: (lang: SupportedLanguage) => void;
   t: (key: string) => string;
   isOnline: boolean;
+  isStandalone: boolean;
   connectionStatus: ConnectionStatus;
   offlineSyncStatus: OfflineSyncStatus;
   toasts: ToastMessage[];
@@ -37,7 +38,26 @@ const AppContext = createContext<AppContextValue | undefined>(undefined);
 const THEME_STORAGE_KEY = 'maizecare_theme';
 const LANG_STORAGE_KEY = 'maizecare_language';
 
+function isStandaloneDisplay(): boolean {
+  return typeof window !== 'undefined' && (
+    window.matchMedia?.('(display-mode: standalone)').matches === true ||
+    (navigator as Navigator & { standalone?: boolean }).standalone === true
+  );
+}
+
 export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const [isStandalone, setIsStandalone] = useState(isStandaloneDisplay);
+  useEffect(() => {
+    const displayMode = window.matchMedia?.('(display-mode: standalone)');
+    const refresh = () => setIsStandalone(isStandaloneDisplay());
+    displayMode?.addEventListener?.('change', refresh);
+    window.addEventListener('pageshow', refresh);
+    refresh();
+    return () => {
+      displayMode?.removeEventListener?.('change', refresh);
+      window.removeEventListener('pageshow', refresh);
+    };
+  }, []);
   const [theme, setThemeState] = useState<ThemeMode>(() => {
     try {
       const saved = localStorage.getItem(THEME_STORAGE_KEY);
@@ -234,6 +254,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setLanguage,
         t,
         isOnline,
+        isStandalone,
         connectionStatus,
         offlineSyncStatus,
         toasts,

@@ -212,6 +212,30 @@ function GuestOnlyRoute({ children }: { children: React.ReactNode }) {
   return <>{children}</>;
 }
 
+function OfflineNavigationGate({ children }: React.PropsWithChildren) {
+  const location = useLocation();
+  const { isAuthenticated, loading } = useAuth();
+  const { isStandalone, connectionStatus } = useApp();
+  const [online, setOnline] = React.useState(() => navigator.onLine);
+
+  React.useEffect(() => {
+    const updateConnection = () => setOnline(navigator.onLine);
+    window.addEventListener('online', updateConnection);
+    window.addEventListener('offline', updateConnection);
+    return () => {
+      window.removeEventListener('online', updateConnection);
+      window.removeEventListener('offline', updateConnection);
+    };
+  }, []);
+
+  const offlineNavigation = !online || (isStandalone && connectionStatus === 'unavailable');
+  if (!offlineNavigation || location.pathname === '/login') return <>{children}</>;
+  const publicPages = ['/', '/about', '/register', '/recover-password', '/activate-extension-agent', '/verify-extension-agent'];
+  if (publicPages.includes(location.pathname)) return <Navigate to="/login" replace />;
+  if (loading || isAuthenticated) return <>{children}</>;
+  return <Navigate to="/login" replace />;
+}
+
 
 export default function App() {
   return (
@@ -219,6 +243,7 @@ export default function App() {
       <AuthProvider>
         <BrowserRouter>
         <OfflineSyncRunner />
+        <OfflineNavigationGate>
         <RouteLoadErrorBoundary>
           <Suspense fallback={<div className="max-w-5xl mx-auto px-6 py-12"><LoadingSkeleton rows={3} /></div>}>
             <Routes>
@@ -449,6 +474,7 @@ export default function App() {
             </Routes>
           </Suspense>
         </RouteLoadErrorBoundary>
+        </OfflineNavigationGate>
           <ToastContainer />
         </BrowserRouter>
       </AuthProvider>
