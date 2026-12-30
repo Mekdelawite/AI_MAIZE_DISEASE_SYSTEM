@@ -6,8 +6,6 @@ import {
   BarChart3,
   Bell,
   Calendar,
-  ChevronLeft,
-  ChevronRight,
   CloudRain,
   CloudSun,
   Droplets,
@@ -64,9 +62,6 @@ export const AppShell: React.FC<{
   const { user, effectiveRole, routePreviewRole, setRoutePreviewRole, logout } = useAuth();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [mobileProfileOpen, setMobileProfileOpen] = useState(false);
-  const [sidebarCollapsed, setSidebarCollapsed] = useState(
-    () => localStorage.getItem('maizecare.sidebarCollapsed') === 'true',
-  );
   const [notificationCount, setNotificationCount] = useState(0);
   const [notificationPanelOpen, setNotificationPanelOpen] = useState(false);
   const [notifications, setNotifications] = useState<FarmerNotification[]>([]);
@@ -301,14 +296,6 @@ export const AppShell: React.FC<{
     setNotificationPanelOpen(false);
   }, [location.pathname]);
 
-  const toggleSidebar = () => {
-    setSidebarCollapsed((collapsed) => {
-      const next = !collapsed;
-      localStorage.setItem('maizecare.sidebarCollapsed', String(next));
-      return next;
-    });
-  };
-
   const farmerNav: NavItem[] = [
     { to: '/farmer/dashboard', labelKey: 'navDashboard', icon: LayoutDashboard },
     { to: '/farmer/diagnose', labelKey: 'navDiagnose', icon: ScanLine },
@@ -393,35 +380,18 @@ export const AppShell: React.FC<{
   return (
     <div className={`min-h-screen flex ${effectiveRole === 'farmer' ? 'bg-[#F4F7F5]' : 'bg-[#F7F8F4]'} dark:bg-[#0C1310] text-[#17231C] dark:text-stone-100`}>
       {/* Desktop Sidebar (260px) */}
-      <aside className={`hidden lg:flex lg:flex-col fixed inset-y-0 left-0 z-30 border-r border-stone-200 dark:border-stone-800 transition-[width] duration-200 ${effectiveRole === 'farmer' ? 'border-emerald-950 bg-[#0F4C3A] text-white' : 'bg-white dark:bg-[#101814]'} ${sidebarCollapsed ? 'w-[72px]' : effectiveRole === 'farmer' ? 'w-[224px]' : 'w-[264px]'}`}>
-        <div className={`h-[70px] border-b border-stone-200 dark:border-stone-800 flex items-center ${sidebarCollapsed ? 'justify-center' : 'px-6 gap-3'}`}>
+      <aside className={`hidden lg:flex lg:flex-col fixed inset-y-0 left-0 z-30 border-r border-stone-200 dark:border-stone-800 ${effectiveRole === 'farmer' ? 'w-[224px] border-emerald-950 bg-[#0F4C3A] text-white' : 'w-[264px] bg-white dark:bg-[#101814]'}`}>
+        <div className="h-[70px] border-b border-stone-200 dark:border-stone-800 flex items-center gap-3 px-6">
           <MaizeLogo className="w-7 h-7 shrink-0" />
-          {!sidebarCollapsed && (
-            <Link
-              to="/"
-                className={`min-w-0 flex-1 text-base font-bold tracking-tight font-display whitespace-nowrap ${effectiveRole === 'farmer' ? 'text-white' : 'text-emerald-950 dark:text-emerald-200'}`}
-            >
-              {t('brandName')}
-            </Link>
-          )}
-          <button
-            type="button"
-            onClick={toggleSidebar}
-            className={`absolute top-4 p-2 rounded-lg border border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-900 text-stone-600 dark:text-stone-300 shadow-sm hover:bg-stone-100 dark:hover:bg-stone-800 ${sidebarCollapsed ? 'left-[56px]' : effectiveRole === 'farmer' ? 'left-[208px]' : 'left-[248px]'}`}
-            aria-label={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
-            title={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+          <Link
+            to="/"
+            className={`min-w-0 flex-1 text-base font-bold tracking-tight font-display whitespace-nowrap ${effectiveRole === 'farmer' ? 'text-white' : 'text-emerald-950 dark:text-emerald-200'}`}
           >
-            {sidebarCollapsed ? <ChevronRight className="w-4 h-4" /> : <ChevronLeft className="w-4 h-4" />}
-          </button>
+            {t('brandName')}
+          </Link>
         </div>
 
-        <div className={`border-b border-stone-200/70 dark:border-stone-800/70 text-xs text-stone-600 dark:text-stone-400 ${sidebarCollapsed ? 'px-2 py-3.5' : 'px-6 py-3.5'}`}>
-          {sidebarCollapsed ? (
-            <div className="flex justify-center">
-              <User className="w-5 h-5" />
-            </div>
-          ) : (
-            <>
+        <div className="border-b border-stone-200/70 px-6 py-3.5 text-xs text-stone-600 dark:border-stone-800/70 dark:text-stone-400">
           <div className={`font-medium truncate ${effectiveRole === 'farmer' ? 'text-white' : 'text-stone-900 dark:text-stone-100'}`}>
             {user?.full_name || user?.name || user?.phone_number || (language === 'am' ? 'የተረጋገጠ የስራ ቦታ' : 'Authenticated Workspace')}
           </div>
@@ -434,11 +404,9 @@ export const AppShell: React.FC<{
               </>
             )}
           </div>
-            </>
-          )}
         </div>
 
-        <nav className={`flex-1 px-3 py-4 space-y-1 overflow-visible ${sidebarCollapsed ? 'overflow-x-hidden' : ''}`} aria-label="Workspace navigation">
+        <nav className="flex-1 px-3 py-4 space-y-1 overflow-y-auto" aria-label="Workspace navigation">
           {activeNav.map((item) => {
             const Icon = item.icon;
             return (
@@ -446,7 +414,7 @@ export const AppShell: React.FC<{
                 key={item.to}
                 to={item.to}
                 className={({ isActive }) =>
-                  `flex items-center gap-3 py-2.5 rounded-lg text-xs font-medium transition-colors whitespace-nowrap ${sidebarCollapsed ? 'justify-center px-2' : 'px-3'} ${
+                  `flex items-center gap-3 px-3 py-2.5 rounded-lg text-xs font-medium transition-colors whitespace-nowrap ${
                     isActive
                       ? effectiveRole === 'farmer'
                         ? 'bg-white text-[#0F4C3A] shadow-sm'
@@ -458,32 +426,22 @@ export const AppShell: React.FC<{
                 }
               >
                 <Icon className="w-4 h-4 shrink-0" />
-                {!sidebarCollapsed && <span className="truncate">{effectiveRole === 'farmer' ? ({
+                <span className="truncate">{effectiveRole === 'farmer' ? ({
                   navDashboard: 'ዳሽቦርድ',
                   navDiagnose: 'መርምር',
                   navHistory: 'ታሪክ',
                   navWeather: 'የአየር ሁኔታ',
                   navCalendar: 'የጊዜ ሰሌዳ',
                   navDiscussion: 'ውይይት',
-                } as Record<string,string>)[item.labelKey] || t(item.labelKey) : t(item.labelKey)}</span>}
+                } as Record<string,string>)[item.labelKey] || t(item.labelKey) : t(item.labelKey)}</span>
               </NavLink>
             );
           })}
         </nav>
 
         {/* Sidebar Footer Controls */}
-        <div className={`border-t border-stone-200 dark:border-stone-800 space-y-3 ${sidebarCollapsed ? 'p-2' : 'p-4'}`}>
+        <div className="border-t border-stone-200 p-4 space-y-3 dark:border-stone-800">
           {/* Language & Theme Switcher */}
-          {sidebarCollapsed ? (
-            <button
-              type="button"
-              onClick={toggleTheme}
-              aria-label={theme === 'light' ? t('darkTheme') : t('lightTheme')}
-              className={`mx-auto p-2 rounded-lg border cursor-pointer flex ${effectiveRole === 'farmer' ? 'border-white/30 text-white hover:bg-white/10' : 'border-stone-200 dark:border-stone-700 text-stone-700 dark:text-stone-300 hover:bg-stone-100 dark:hover:bg-stone-800'}`}
-            >
-              {theme === 'light' ? <Moon className="w-4 h-4" /> : <Sun className="w-4 h-4" />}
-            </button>
-          ) : (
           <div className="flex items-center justify-between gap-2">
             <div className={`flex items-center gap-1 p-1 rounded-lg flex-1 ${effectiveRole === 'farmer' ? 'bg-white/10' : 'bg-stone-100 dark:bg-stone-800'}`}>
               <button
@@ -518,9 +476,8 @@ export const AppShell: React.FC<{
               {theme === 'light' ? <Moon className="w-4 h-4" /> : <Sun className="w-4 h-4" />}
             </button>
           </div>
-          )}
 
-          {!sidebarCollapsed && <div className={`flex flex-wrap items-center justify-between gap-1 text-xs px-1 ${effectiveRole === 'farmer' ? 'text-emerald-50' : 'text-stone-500 dark:text-stone-400'}`}>
+          <div className={`flex flex-wrap items-center justify-between gap-1 text-xs px-1 ${effectiveRole === 'farmer' ? 'text-emerald-50' : 'text-stone-500 dark:text-stone-400'}`}>
             <span className={connectionTone}>{connectionLabel}</span>
             {syncStatusLabel && (
               <span className="basis-full text-stone-600 dark:text-stone-400">
@@ -535,8 +492,8 @@ export const AppShell: React.FC<{
                 {queuedCount} {t('pendingDiagnosesLabel')}
               </Link>
             )}
-          </div>}
-          {!sidebarCollapsed && !isOnline && connectionStatus !== 'checking' && (
+          </div>
+          {!isOnline && connectionStatus !== 'checking' && (
             <p className="px-1 text-[11px] leading-relaxed text-stone-500 dark:text-stone-400">
               {t('offlineFeaturesUnavailable')}
             </p>
@@ -545,18 +502,18 @@ export const AppShell: React.FC<{
           <button
             type="button"
             onClick={handleLogout}
-            className={`w-full flex items-center justify-center gap-2 py-2 text-xs font-medium rounded-lg border transition-colors whitespace-nowrap cursor-pointer ${effectiveRole === 'farmer' ? 'border-white/30 text-white hover:bg-red-500/20' : 'text-stone-700 dark:text-stone-300 hover:text-red-700 dark:hover:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/30 border-stone-200 dark:border-stone-800'} ${sidebarCollapsed ? 'px-2' : 'px-3'}`}
+            className={`w-full flex items-center justify-center gap-2 px-3 py-2 text-xs font-medium rounded-lg border transition-colors whitespace-nowrap cursor-pointer ${effectiveRole === 'farmer' ? 'border-white/30 text-white hover:bg-red-500/20' : 'text-stone-700 dark:text-stone-300 hover:text-red-700 dark:hover:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/30 border-stone-200 dark:border-stone-800'}`}
           >
             <LogOut className="w-3.5 h-3.5" />
-            {!sidebarCollapsed && <span>{t('signOut')}</span>}
+            <span>{t('signOut')}</span>
           </button>
         </div>
       </aside>
 
       {/* Main Content Area */}
-      <div className={`flex-1 flex flex-col min-w-0 transition-[margin-left] duration-200 ${sidebarCollapsed ? 'lg:ml-[72px]' : effectiveRole === 'farmer' ? 'lg:ml-[224px]' : 'lg:ml-[264px]'}`}>
+      <div className={`flex-1 flex flex-col min-w-0 ${effectiveRole === 'farmer' ? 'lg:ml-[224px]' : 'lg:ml-[264px]'}`}>
         {/* Top Header */}
-        <header className={`${effectiveRole === 'farmer' ? `fixed inset-x-0 top-0 z-40 md:relative md:inset-auto md:top-auto md:sticky md:z-20 lg:fixed lg:right-0 lg:top-0 ${sidebarCollapsed ? 'lg:left-[72px]' : 'lg:left-[224px]'}` : 'sticky top-0 z-20'} flex min-h-16 items-center justify-between gap-2 px-4 py-2.5 sm:gap-4 sm:px-6 ${effectiveRole === 'farmer' ? 'flex-wrap border-b border-slate-100 bg-white/95 dark:border-stone-800 dark:bg-[#0C1310]/95' : 'border-b border-stone-200 bg-[#FAF8F5]/95 dark:border-stone-800 dark:bg-[#0C1310]/95'}`}>
+        <header className={`${effectiveRole === 'farmer' ? 'fixed inset-x-0 top-0 z-40 md:relative md:inset-auto md:top-auto md:sticky md:z-20 lg:fixed lg:left-[224px] lg:right-0 lg:top-0' : 'sticky top-0 z-20'} flex min-h-16 items-center justify-between gap-2 px-4 py-2.5 sm:gap-4 sm:px-6 ${effectiveRole === 'farmer' ? 'flex-wrap border-b border-slate-100 bg-white/95 dark:border-stone-800 dark:bg-[#0C1310]/95' : 'border-b border-stone-200 bg-[#FAF8F5]/95 dark:border-stone-800 dark:bg-[#0C1310]/95'}`}>
           {effectiveRole === 'farmer' && (
             <div className="hidden min-w-0 items-center gap-3 lg:flex">
               <MaizeLogo className="h-8 w-8 shrink-0" />
