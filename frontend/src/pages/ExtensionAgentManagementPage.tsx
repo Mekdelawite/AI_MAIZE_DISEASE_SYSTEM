@@ -3,6 +3,7 @@ import { Plus, RefreshCw, Search, X } from 'lucide-react';
 import { EmptyState, ErrorState, LoadingSkeleton } from '../components/common/FeedbackStates';
 import { AppShell } from '../components/layout/AppShell';
 import { useApp } from '../context/AppContext';
+import { ApiError } from '../services/api';
 import {
   CreateExtensionAgentPayload,
   ExtensionAgentRecord,
@@ -228,6 +229,38 @@ export const ExtensionAgentManagementPage: React.FC = () => {
       notify('Extension-agent account deleted.', 'success');
       await loadAgents();
     } catch (cause: unknown) {
+      if (cause instanceof ApiError && cause.code === 'EXTENSION_AGENT_HISTORY_EXISTS') {
+        if (agent.account_status === 'pending_activation') {
+          notify(
+            `${cause.message} Pending agents cannot sign in and their assignment history will be preserved.`,
+            'error',
+          );
+          return;
+        }
+
+        const suspendInstead = window.confirm(
+          `${cause.message}\n\nThe assignment history will be preserved. Suspend this agent instead? A suspended agent cannot sign in.`,
+        );
+        if (!suspendInstead) {
+          notify(cause.message, 'error');
+          return;
+        }
+
+        try {
+          await adminService.updateExtensionAgentStatus(agent.agent_id, 'suspended');
+          notify('Extension agent suspended. Assignment history was preserved.', 'success');
+          await loadAgents();
+        } catch (suspendCause: unknown) {
+          notify(
+            suspendCause instanceof Error
+              ? suspendCause.message
+              : 'Could not suspend extension agent.',
+            'error',
+          );
+        }
+        return;
+      }
+
       notify(cause instanceof Error ? cause.message : 'Could not delete extension agent.', 'error');
     } finally {
       setBusyAgentId(null);

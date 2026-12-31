@@ -15,6 +15,7 @@ import { useApp } from '../context/AppContext';
 import { useAuth } from '../context/AuthContext';
 import { authService } from '../services/authService';
 import { GeographySelectors, type GeographySelection, type GeographySelectionDetails } from '../components/common/GeographySelectors';
+import { translations } from '../i18n/translations';
 
 const OTP_LENGTH = 6;
 
@@ -35,7 +36,13 @@ export const RegisterPage: React.FC = () => {
     useState<'en' | 'am'>(language);
   const [latitude, setLatitude] = useState('');
   const [longitude, setLongitude] = useState('');
+  const [locationModalOpen, setLocationModalOpen] = useState(false);
+  const [locationLoading, setLocationLoading] = useState(false);
+  const [manualLocationEntry, setManualLocationEntry] = useState(false);
   const [smsOptIn, setSmsOptIn] = useState(true);
+
+  const locationText = (key: string) =>
+    translations[preferredLanguage][key] || translations.en[key];
 
   // OTP flow
   const [showVerificationScreen, setShowVerificationScreen] =
@@ -75,26 +82,32 @@ export const RegisterPage: React.FC = () => {
 
   const handleDetectLocation = () => {
     if (!navigator.geolocation) {
-      notify(
-        'Geolocation is not supported by your browser.',
-        'warning',
-      );
+      setLocationModalOpen(false);
+      setManualLocationEntry(true);
+      setErrorMessage(locationText('locationUnavailable'));
+      notify(locationText('locationUnavailable'), 'warning');
       return;
     }
 
+    setLocationLoading(true);
     navigator.geolocation.getCurrentPosition(
       (pos) => {
         setLatitude(pos.coords.latitude.toFixed(6));
         setLongitude(pos.coords.longitude.toFixed(6));
-
-        notify('Coordinates captured from device GPS.', 'info');
+        setLocationLoading(false);
+        setLocationModalOpen(false);
+        setManualLocationEntry(false);
+        setErrorMessage(null);
+        notify(locationText('locationCaptured'), 'info');
       },
       () => {
-        notify(
-          'Unable to read device GPS coordinates. You may enter them manually.',
-          'warning',
-        );
+        setLocationLoading(false);
+        setLocationModalOpen(false);
+        setManualLocationEntry(true);
+        setErrorMessage(locationText('locationDenied'));
+        notify(locationText('locationDenied'), 'warning');
       },
+      { enableHighAccuracy: true, timeout: 10000 },
     );
   };
 
@@ -119,41 +132,17 @@ export const RegisterPage: React.FC = () => {
       return false;
     }
 
-    const parsedLat = latitude.trim()
-      ? Number(latitude)
-      : undefined;
-
-    const parsedLng = longitude.trim()
-      ? Number(longitude)
-      : undefined;
-
-    if (
-      parsedLat !== undefined &&
-      (!Number.isFinite(parsedLat) ||
-        parsedLat < -90 ||
-        parsedLat > 90)
-    ) {
-      setErrorMessage('Latitude must be between -90 and 90.');
+    if (!latitude.trim() || !longitude.trim()) {
+      setErrorMessage(locationText('locationRequired'));
       return false;
     }
 
-    if (
-      parsedLng !== undefined &&
-      (!Number.isFinite(parsedLng) ||
-        parsedLng < -180 ||
-        parsedLng > 180)
-    ) {
-      setErrorMessage('Longitude must be between -180 and 180.');
-      return false;
-    }
+    const parsedLat = Number(latitude);
+    const parsedLng = Number(longitude);
 
-    if (
-      (parsedLat === undefined) !==
-      (parsedLng === undefined)
-    ) {
-      setErrorMessage(
-        'Enter both latitude and longitude, or leave both empty.',
-      );
+    if (!Number.isFinite(parsedLat) || parsedLat < -90 || parsedLat > 90 ||
+        !Number.isFinite(parsedLng) || parsedLng < -180 || parsedLng > 180) {
+      setErrorMessage(locationText('locationInvalid'));
       return false;
     }
 
@@ -490,7 +479,7 @@ export const RegisterPage: React.FC = () => {
                     onChange={(e) =>
                       handlePhoneChange(e.target.value)
                     }
-                    placeholder={t('phonePlaceholder')}
+                    placeholder="e.g. 0911 000 000"
                     autoComplete="tel"
                     disabled={otpLoading || loading}
                     className="w-full px-3.5 py-2 text-sm rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-900"
@@ -567,92 +556,80 @@ export const RegisterPage: React.FC = () => {
                 </div>
               </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  <GeographySelectors
-                    value={registrationGeography}
-                    onChange={(selection) => {
-                      if (selection.woreda_id !== registrationGeography.woreda_id) setKebeleName('');
-                      setRegistrationGeography(selection);
-                    }}
-                    required
-                    includeKebele
-                    manualKebele
-                    manualName={kebeleName}
-                    onManualNameChange={setKebeleName}
-                    language={preferredLanguage}
-                    onSelectionDetails={setRegistrationDetails}
-                  />
-                  <label className="block text-xs font-medium text-stone-700 dark:text-stone-300">
-                    {preferredLanguage === 'am' ? 'ቀበሌ *' : 'Kebele *'}
-                    <input
-                      type="text"
-                      required
-                      maxLength={50}
-                      value={kebeleName}
-                      onChange={(event) => setKebeleName(event.target.value)}
-                      disabled={!registrationGeography.woreda_id || otpLoading || loading}
-                      placeholder={preferredLanguage === 'am' ? 'የቀበሌ ስም ያስገቡ' : 'Type your Kebele name'}
-                      className="mt-1 w-full px-3 py-2 text-sm rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-900"
-                    />
-                    <span className="mt-1 block text-[11px] font-normal text-stone-500">
-                      {preferredLanguage === 'am'
-                        ? 'በአስተዳዳሪ የተመዘገበውን ትክክለኛ የቀበሌ ስም ያስገቡ።'
-                        : 'Enter the Kebele name recorded by your administrator.'}
-                    </span>
-                  </label>
-              </div>
+              <GeographySelectors
+                value={registrationGeography}
+                onChange={(selection) => {
+                  if (selection.woreda_id !== registrationGeography.woreda_id) setKebeleName('');
+                  setRegistrationGeography(selection);
+                }}
+                required
+                includeKebele
+                manualKebele
+                manualName={kebeleName}
+                onManualNameChange={setKebeleName}
+                language={preferredLanguage}
+                onSelectionDetails={setRegistrationDetails}
+                gridColumns
+              />
 
               <div className="pt-2">
-                <div className="flex items-center justify-between mb-1.5 gap-3">
-                  <span className="text-xs font-medium text-stone-700 dark:text-stone-300">
-                    Farm Coordinates (Optional — used for local weather)
-                  </span>
-
-                  <button
-                    type="button"
-                    onClick={handleDetectLocation}
-                    className="inline-flex items-center gap-1 text-xs text-emerald-800 dark:text-emerald-400 hover:underline cursor-pointer"
-                  >
-                    <MapPin className="w-3.5 h-3.5" />
-                    <span>Use Device GPS</span>
-                  </button>
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  <div>
-                    <label htmlFor="reg-lat" className="sr-only">
-                      {t('latitudeLabel')}
-                    </label>
-
-                    <input
-                      id="reg-lat"
-                      type="text"
-                      inputMode="decimal"
-                      value={latitude}
-                      onChange={(e) => setLatitude(e.target.value)}
-                      placeholder="Latitude (e.g. 9.1245)"
-                      disabled={otpLoading || loading}
-                      className="w-full px-3.5 py-2 text-sm font-mono rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-900"
-                    />
+                <span className="block text-xs font-medium text-stone-700 dark:text-stone-300 mb-1.5">
+                  {locationText('farmLocationLabel')}
+                </span>
+                <input type="hidden" value={latitude} readOnly />
+                <input type="hidden" value={longitude} readOnly />
+                <button
+                  type="button"
+                  onClick={() => setLocationModalOpen(true)}
+                  disabled={otpLoading || loading || locationLoading}
+                  className={`inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-lg border px-4 py-2.5 text-sm font-semibold ${
+                    latitude && longitude
+                      ? 'border-emerald-700 bg-emerald-50 text-emerald-800 dark:border-emerald-700 dark:bg-emerald-950/30 dark:text-emerald-300'
+                      : 'border-emerald-800 text-emerald-800 hover:bg-emerald-50 dark:border-emerald-700 dark:text-emerald-300'
+                  }`}
+                >
+                  <MapPin className="h-4 w-4" />
+                  {latitude && longitude
+                    ? locationText('locationSaved')
+                    : locationText('allowLocationAccess')}
+                </button>
+                {manualLocationEntry && (
+                  <div className="mt-3 space-y-3">
+                    <p className="text-xs text-stone-600 dark:text-stone-400">
+                      {locationText('manualLocationFallback')}
+                    </p>
+                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                      <label className="text-xs font-medium text-stone-700 dark:text-stone-300">
+                        {locationText('manualLatitudeLabel')}
+                        <input
+                          type="text"
+                          inputMode="decimal"
+                          value={latitude}
+                          onChange={(event) => {
+                            setLatitude(event.target.value);
+                            setErrorMessage(null);
+                          }}
+                          disabled={otpLoading || loading}
+                          className="mt-1 w-full rounded-lg border border-stone-300 bg-white px-3.5 py-2 text-sm dark:border-stone-700 dark:bg-stone-900"
+                        />
+                      </label>
+                      <label className="text-xs font-medium text-stone-700 dark:text-stone-300">
+                        {locationText('manualLongitudeLabel')}
+                        <input
+                          type="text"
+                          inputMode="decimal"
+                          value={longitude}
+                          onChange={(event) => {
+                            setLongitude(event.target.value);
+                            setErrorMessage(null);
+                          }}
+                          disabled={otpLoading || loading}
+                          className="mt-1 w-full rounded-lg border border-stone-300 bg-white px-3.5 py-2 text-sm dark:border-stone-700 dark:bg-stone-900"
+                        />
+                      </label>
+                    </div>
                   </div>
-
-                  <div>
-                    <label htmlFor="reg-lng" className="sr-only">
-                      {t('longitudeLabel')}
-                    </label>
-
-                    <input
-                      id="reg-lng"
-                      type="text"
-                      inputMode="decimal"
-                      value={longitude}
-                      onChange={(e) => setLongitude(e.target.value)}
-                      placeholder="Longitude (e.g. 37.0561)"
-                      disabled={otpLoading || loading}
-                      className="w-full px-3.5 py-2 text-sm font-mono rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-900"
-                    />
-                  </div>
-                </div>
+                )}
               </div>
 
               <div className="pt-1">
@@ -671,13 +648,19 @@ export const RegisterPage: React.FC = () => {
 
               <button
                 type="submit"
-                disabled={otpLoading || loading}
+                disabled={otpLoading || loading || !latitude || !longitude}
                 className="w-full py-2.5 px-4 text-sm font-semibold text-white bg-emerald-900 hover:bg-emerald-800 dark:bg-emerald-700 dark:hover:bg-emerald-600 rounded-lg transition-colors disabled:opacity-50 cursor-pointer"
               >
                 {otpLoading
                   ? 'Sending verification code...'
                   : t('register')}
               </button>
+              <p className="text-center text-xs text-stone-600 dark:text-stone-400">
+                Already have an account?{' '}
+                <Link to="/login" className="font-semibold text-emerald-800 dark:text-emerald-400 hover:underline">
+                  Sign in
+                </Link>
+              </p>
             </form>
           ) : (
             <div className="mt-6 space-y-5">
@@ -749,16 +732,32 @@ export const RegisterPage: React.FC = () => {
             </div>
           )}
 
-          <div className="mt-6 pt-5 border-t border-stone-200 dark:border-stone-800 text-center text-xs text-stone-600 dark:text-stone-400">
-            <span>{t('haveAccountPrompt')} </span>
-
-            <Link
-              to="/login"
-              className="font-semibold text-emerald-800 dark:text-emerald-400 hover:underline"
-            >
-              {t('signIn')}
-            </Link>
-          </div>
+          {locationModalOpen && (
+            <div className="fixed inset-0 z-[90] flex items-center justify-center bg-black/50 p-4" role="dialog" aria-modal="true" aria-labelledby="location-confirm-title">
+              <div className="w-full max-w-sm rounded-2xl bg-white p-5 shadow-xl dark:bg-[#121A16]">
+                <div className="flex h-11 w-11 items-center justify-center rounded-full bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300">
+                  <MapPin className="h-5 w-5" />
+                </div>
+                <h2 id="location-confirm-title" className="mt-4 text-lg font-bold text-stone-900 dark:text-stone-100">
+                  {locationText('locationConsentTitle')}
+                </h2>
+                <p className="mt-2 text-sm leading-relaxed text-stone-600 dark:text-stone-300">
+                  {locationText('locationConsentMessage')}
+                </p>
+                <div className="mt-5 flex gap-3">
+                  <button type="button" onClick={() => {
+                    setLocationModalOpen(false);
+                    setManualLocationEntry(true);
+                  }} disabled={locationLoading} className="min-h-11 flex-1 rounded-lg border border-stone-300 text-sm font-semibold text-stone-700 disabled:opacity-50 dark:border-stone-700 dark:text-stone-300">
+                    {locationText('cancel')}
+                  </button>
+                  <button type="button" onClick={handleDetectLocation} disabled={locationLoading} className="min-h-11 flex-1 rounded-lg bg-emerald-800 text-sm font-semibold text-white disabled:opacity-50">
+                    {locationLoading ? locationText('locationAllowing') : locationText('locationAllowAccess')}
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
         </div>
       </div>
     </PublicLayout>

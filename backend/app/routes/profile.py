@@ -32,6 +32,7 @@ from datetime import date
 
 from flask import Blueprint, current_app, jsonify, request
 from flask_jwt_extended import get_jwt_identity, jwt_required
+from sqlalchemy import select
 
 from backend.app.extensions import db
 from backend.app.models.farmer_profile import FarmerProfile
@@ -293,13 +294,13 @@ def delete_farmer_account():
     user_id = user.id
     try:
         # Remove dependent rows explicitly to avoid nullable-FK updates by ORM relationships.
-        diagnosis_ids = db.session.query(DiagnosisRecord.id).filter_by(user_id=user_id).subquery()
+        diagnosis_ids = select(DiagnosisRecord.id).where(DiagnosisRecord.user_id == user_id)
         ExtensionComment.query.filter(ExtensionComment.diagnosis_id.in_(diagnosis_ids)).delete(synchronize_session=False)
         AdvisoryRecord.query.filter_by(user_id=user_id).delete(synchronize_session=False)
+        OfflineSyncRecord.query.filter_by(user_id=user_id).delete(synchronize_session=False)
         DiagnosisRecord.query.filter_by(user_id=user_id).delete(synchronize_session=False)
         FarmerProfile.query.filter_by(user_id=user_id).delete(synchronize_session=False)
         FarmerNotification.query.filter_by(user_id=user_id).delete(synchronize_session=False)
-        OfflineSyncRecord.query.filter_by(user_id=user_id).delete(synchronize_session=False)
         PasswordResetOTP.query.filter_by(user_id=user_id).delete(synchronize_session=False)
         DiscussionReply.query.filter_by(farmer_id=user_id).delete(synchronize_session=False)
         DiscussionPost.query.filter_by(author_id=user_id).delete(synchronize_session=False)

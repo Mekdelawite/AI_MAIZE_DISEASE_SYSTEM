@@ -1,13 +1,16 @@
-import React, { useCallback, useEffect, useState } from 'react';
-import { Bell, BellOff, CheckCircle2, Edit3, Loader2, MapPin, RefreshCw, Trash2, WifiOff } from 'lucide-react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { Bell, BellOff, CheckCircle2, Edit3, Loader2, MapPin, RefreshCw, Settings2, Sprout, Trash2, UserRound, WifiOff } from 'lucide-react';
 import { ErrorState, LoadingSkeleton } from '../components/common/FeedbackStates';
+import { GeographySelectors, type GeographySelection, type GeographySelectionDetails } from '../components/common/GeographySelectors';
 import { AppShell } from '../components/layout/AppShell';
 import { useApp } from '../context/AppContext';
 import { useAuth } from '../context/AuthContext';
+import { locationService } from '../services/locationService';
 import { notificationService } from '../services/notificationService';
 import { profileService } from '../services/profileService';
 import { offlineDiagnosisStore } from '../services/offlineDiagnosisStore';
 import { FarmerNotificationPreferences, ProfileResponseData } from '../types/api';
+import { Link, useLocation } from 'react-router-dom';
 
 const PROFILE_CACHE_PREFIX = 'maizecare_profile_v1_';
 const DEFAULT_NOTIFICATION_PREFERENCES: FarmerNotificationPreferences = {
@@ -19,6 +22,8 @@ const DEFAULT_NOTIFICATION_PREFERENCES: FarmerNotificationPreferences = {
   reminder_days_before: 0, quiet_hours: { enabled: false, start: '21:00', end: '07:00' }, timezone: 'Africa/Addis_Ababa',
 };
 const notificationCategories = ['crop_activity', 'weather_alert', 'soil_water_alert', 'agricultural_advisory', 'important_alerts'] as const;
+const EMPTY_GEOGRAPHY: GeographySelection = { region_id: '', zone_id: '', woreda_id: '', kebele_id: '' };
+type ProfileTab = 'personal' | 'location' | 'notifications' | 'activity' | 'account';
 
 function decodeVapidKey(value: string): ArrayBuffer {
   const normalized = value.replace(/-/g, '+').replace(/_/g, '/');
@@ -28,6 +33,16 @@ function decodeVapidKey(value: string): ArrayBuffer {
     Uint8Array.from(decoded, (character) => character.charCodeAt(0)),
   );
   return buffer;
+}
+
+function getInitials(name: string): string {
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return 'F';
+  return parts.slice(0, 2).map((part) => part[0]).join('').toLocaleUpperCase();
+}
+
+function sameLabel(left: string, right: string): boolean {
+  return left.trim().toLocaleLowerCase() === right.trim().toLocaleLowerCase();
 }
 
 function normalizeNotificationPreferences(
@@ -81,11 +96,19 @@ function readCachedProfile(userId: string | number | undefined): ProfileResponse
 export const ProfilePage: React.FC = () => {
   const { t, setLanguage, notify, isOnline } = useApp();
   const { user, refreshUser, logout } = useAuth();
+  const routeLocation = useLocation();
+  const translateRef = useRef(t);
+  translateRef.current = t;
 
   const [data, setData] = useState<ProfileResponseData | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [editing, setEditing] = useState(false);
+  const [dirty, setDirty] = useState(false);
+  const [activeTab, setActiveTab] = useState<ProfileTab>('personal');
+  const [geography, setGeography] = useState<GeographySelection>(EMPTY_GEOGRAPHY);
+  const [geographyNotice, setGeographyNotice] = useState<string | null>(null);
+  const [locationTouched, setLocationTouched] = useState(false);
   const [saving, setSaving] = useState(false);
   const [saveSuccess, setSaveSuccess] = useState<string | null>(null);
   const [profileNotice, setProfileNotice] = useState<string | null>(null);
@@ -127,6 +150,19 @@ export const ProfilePage: React.FC = () => {
     setGpsStatus('idle');
     setSmsOptIn(Boolean(fp?.sms_opt_in));
     setNotificationPreferences(normalizeNotificationPreferences(fp?.notification_preferences));
+    setGeography(EMPTY_GEOGRAPHY);
+    setGeographyNotice(null);
+    setLocationTouched(false);
+    setDirty(false);
+  };
+
+  const cacheSavedProfile = (profile: ProfileResponseData) => {
+    if (user?.id === undefined) return;
+    try {
+      localStorage.setItem(`${PROFILE_CACHE_PREFIX}${user.id}`, JSON.stringify(profile));
+    } catch {
+      // The server save remains successful if browser storage is unavailable.
+    }
   };
 
   const loadProfile = useCallback(async () => {
@@ -150,10 +186,10 @@ export const ProfilePage: React.FC = () => {
     if (!isOnline) {
       if (
         !showSavedProfile(
-          'No internet connection. Showing saved profile details; editing and saving require internet access.',
+          translateRef.current('profileOfflineCached'),
         )
       ) {
-        setError('No internet connection, and no saved profile is available on this device yet.');
+        setError(translateRef.current('profileNoCachedProfile'));
       }
       setLoading(false);
       return;
@@ -177,10 +213,10 @@ export const ProfilePage: React.FC = () => {
     } catch (err: any) {
       if (
         !showSavedProfile(
-          'The profile server is unavailable. Showing saved details; reconnect to edit or save changes.',
+          translateRef.current('profileServerCached'),
         )
       ) {
-        setError(err?.message || 'Unable to load farmer profile from server.');
+        setError(err?.message || translateRef.current('profileLoadError'));
       }
     } finally {
       setLoading(false);
@@ -192,8 +228,84 @@ export const ProfilePage: React.FC = () => {
   }, [loadProfile]);
 
   useEffect(() => {
-    if (!isOnline) setEditing(false);
-  }, [isOnline]);
+    const profile = data?.farmer_profile;
+    if (!isOnline || locationTouched || !profile?.region || !profile.woreda) return;
+
+    let active = true;
+    const resolveGeography = async () => {
+      try {
+        const regions = await locationService.getRegions(preferredLanguage);
+        const selectedRegion = regions.find((item) => sameLabel(item.value, profile.region || ''));
+        if (!selectedRegion) {
+          if (active) setGeographyNotice(t('profileLocationLegacyNotice'));
+          return;
+        }
+
+        const zones = await locationService.getZones(selectedRegion.id, preferredLanguage);
+        const woredaGroups = await Promise.all(
+          zones.map((zone) => locationService.getWoredas(zone.id, preferredLanguage)),
+        );
+        const selectedWoreda = woredaGroups.flat().find((item) => sameLabel(item.value, profile.woreda || ''));
+        if (!selectedWoreda) {
+          if (active) setGeographyNotice(t('profileLocationLegacyNotice'));
+          return;
+        }
+
+        const kebeles = await locationService.getKebeles(selectedWoreda.id, preferredLanguage);
+        const selectedKebele = kebeles.find((item) =>
+          profile.kebele_id
+            ? String(item.id) === String(profile.kebele_id)
+            : sameLabel(item.value, profile.kebele || ''),
+        );
+        if (active) {
+          setGeography({
+            region_id: selectedRegion.id,
+            zone_id: selectedWoreda.parent_id || '',
+            woreda_id: selectedWoreda.id,
+            kebele_id: selectedKebele?.id || '',
+          });
+        }
+      } catch {
+        if (active) setGeographyNotice(t('profileLocationOptionsError'));
+      }
+    };
+
+    void resolveGeography();
+    return () => {
+      active = false;
+    };
+  }, [data?.farmer_profile?.region, data?.farmer_profile?.woreda, data?.farmer_profile?.kebele, data?.farmer_profile?.kebele_id, isOnline, locationTouched, preferredLanguage, t]);
+
+  useEffect(() => {
+    if (!editing || !dirty) return;
+
+    const warnBeforeUnload = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      event.returnValue = '';
+    };
+    const confirmInternalNavigation = (event: MouseEvent) => {
+      if (!(event.target instanceof Element)) return;
+      const anchor = event.target.closest('a[href]');
+      if (!(anchor instanceof HTMLAnchorElement) || anchor.target || anchor.hasAttribute('download')) return;
+      const destination = new URL(anchor.href, window.location.href);
+      if (destination.origin !== window.location.origin || destination.pathname === routeLocation.pathname) return;
+      if (window.confirm(t('profileDiscardChangesConfirm'))) {
+        if (data) syncFormFromResponse(data);
+        setEditing(false);
+        setDirty(false);
+        return;
+      }
+      event.preventDefault();
+      event.stopPropagation();
+      event.stopImmediatePropagation();
+    };
+    window.addEventListener('beforeunload', warnBeforeUnload);
+    document.addEventListener('click', confirmInternalNavigation, true);
+    return () => {
+      window.removeEventListener('beforeunload', warnBeforeUnload);
+      document.removeEventListener('click', confirmInternalNavigation, true);
+    };
+  }, [data, dirty, editing, routeLocation.pathname, t]);
 
   useEffect(() => {
     let active = true;
@@ -267,6 +379,7 @@ export const ProfilePage: React.FC = () => {
           },
         }
       : updatedProfile);
+    cacheSavedProfile(updatedProfile);
   };
 
   const handleEnablePush = async () => {
@@ -388,6 +501,7 @@ export const ProfilePage: React.FC = () => {
         setLatitude(pos.coords.latitude.toFixed(6));
         setLongitude(pos.coords.longitude.toFixed(6));
         setGpsStatus('detected');
+        setDirty(true);
         notify(t('profileGpsCaptured'), 'info');
       },
       (error) => {
@@ -416,8 +530,13 @@ export const ProfilePage: React.FC = () => {
     setSaveSuccess(null);
 
     if (!isOnline) {
-      notify('An internet connection is required to save profile changes.', 'warning');
-      setEditing(false);
+      notify(t('profileOnlineSaveRequired'), 'warning');
+      return;
+    }
+
+    if (locationTouched && (!geography.region_id || !geography.zone_id || !geography.woreda_id)) {
+      notify(t('profileLocationRequired'), 'warning');
+      setActiveTab('location');
       return;
     }
 
@@ -425,11 +544,13 @@ export const ProfilePage: React.FC = () => {
     const parsedLng = longitude.trim() ? Number(longitude) : null;
 
     if (parsedLat !== null && (Number.isNaN(parsedLat) || parsedLat < -90 || parsedLat > 90)) {
-      notify('Latitude must be between -90 and 90.', 'error');
+      notify(t('profileInvalidLatitude'), 'error');
+      setActiveTab('location');
       return;
     }
     if (parsedLng !== null && (Number.isNaN(parsedLng) || parsedLng < -180 || parsedLng > 180)) {
-      notify('Longitude must be between -180 and 180.', 'error');
+      notify(t('profileInvalidLongitude'), 'error');
+      setActiveTab('location');
       return;
     }
 
@@ -440,7 +561,8 @@ export const ProfilePage: React.FC = () => {
         preferred_language: preferredLanguage,
         region: region.trim(),
         woreda: woreda.trim(),
-        kebele: kebele.trim() || undefined,
+        kebele: kebele.trim(),
+        ...(locationTouched && geography.kebele_id ? { kebele_id: geography.kebele_id } : {}),
         latitude: parsedLat,
         longitude: parsedLng,
         sms_opt_in: smsOptIn,
@@ -449,13 +571,20 @@ export const ProfilePage: React.FC = () => {
 
       setData(updated);
       syncFormFromResponse(updated);
-      const refreshedUser = await refreshUser();
-      setLanguage(refreshedUser?.preferred_language || updated.user?.preferred_language || preferredLanguage);
+      cacheSavedProfile(updated);
+      try {
+        const refreshedUser = await refreshUser();
+        setLanguage(refreshedUser?.preferred_language || updated.user?.preferred_language || preferredLanguage);
+      } catch (refreshError) {
+        console.error('Profile saved, but refreshing the authenticated user failed:', refreshError);
+        setLanguage(updated.user?.preferred_language || preferredLanguage);
+      }
       setEditing(false);
-      setSaveSuccess('Profile updated and confirmed by the server.');
-      notify('Farmer profile updated on server.', 'success');
+      setDirty(false);
+      setSaveSuccess(t('profileSaved'));
+      notify(t('profileSaved'), 'success');
     } catch (err: any) {
-      notify(err?.message || 'Failed to update profile on server.', 'error');
+      notify(err?.message || t('profileSaveError'), 'error');
     } finally {
       setSaving(false);
     }
@@ -489,7 +618,7 @@ export const ProfilePage: React.FC = () => {
       return;
     }
     if (!deletePassword) {
-      notify('Enter your password to confirm account deletion.', 'warning');
+      notify(t('profileDeletePasswordRequired'), 'warning');
       return;
     }
 
@@ -507,21 +636,65 @@ export const ProfilePage: React.FC = () => {
       setDeleteDialogOpen(false);
       logout();
     } catch (err: any) {
-      notify(err?.message || 'Unable to delete your account.', 'error');
+      notify(err?.message || t('profileDeleteError'), 'error');
     } finally {
       setDeletingAccount(false);
     }
   };
 
+  const discardDraft = () => {
+    if (data) syncFormFromResponse(data);
+    setEditing(false);
+    setDirty(false);
+  };
+
+  const handleTabChange = (nextTab: ProfileTab) => {
+    if (nextTab === activeTab) return;
+    if (editing && dirty) {
+      if (!window.confirm(t('profileDiscardChangesConfirm'))) return;
+      discardDraft();
+    }
+    if (editing && !dirty && (nextTab === 'activity' || nextTab === 'account')) setEditing(false);
+    setActiveTab(nextTab);
+  };
+
+  const handleGeographyChange = (selection: GeographySelection) => {
+    setGeography(selection);
+    setLocationTouched(true);
+    setDirty(true);
+  };
+
+  const handleGeographyDetails = (details: GeographySelectionDetails) => {
+    if (!locationTouched) return;
+    setRegion(details.region);
+    setWoreda(details.woreda);
+    setKebele(details.kebele);
+  };
+
+  const farmerName =
+    data?.user?.full_name || data?.user?.name || user?.full_name || user?.name || '';
+  const savedRegion = data?.farmer_profile?.region || data?.user?.region || '';
+  const savedWoreda = data?.farmer_profile?.woreda || data?.user?.woreda || '';
+  const tabItems: { id: ProfileTab; label: string; icon: React.ElementType }[] = [
+    { id: 'personal', label: t('profileTabPersonal'), icon: UserRound },
+    { id: 'location', label: t('profileTabLocation'), icon: MapPin },
+    { id: 'notifications', label: t('profileTabNotifications'), icon: Bell },
+    { id: 'activity', label: t('profileTabActivity'), icon: Sprout },
+    { id: 'account', label: t('profileTabAccount'), icon: Settings2 },
+  ];
+
   return (
     <AppShell
       title={t('navProfile')}
-      subtitle="Manage your personal information, regional woreda assignment, GPS coordinates for local weather, and SMS alert preferences."
+      subtitle={t('profileSubtitle')}
       actions={
         <div className="flex items-center gap-2">
           <button
             type="button"
-            onClick={loadProfile}
+          onClick={() => {
+            if (editing && dirty && !window.confirm(t('profileDiscardChangesConfirm'))) return;
+            void loadProfile();
+          }}
             className="inline-flex min-h-11 items-center gap-1.5 rounded-xl px-2.5 py-2 text-xs font-medium text-stone-700 transition hover:bg-stone-100 dark:text-stone-200 dark:hover:bg-stone-800 sm:px-3"
           >
             <RefreshCw className="w-3.5 h-3.5" />
@@ -530,11 +703,22 @@ export const ProfilePage: React.FC = () => {
           {data && !editing && isOnline && (
             <button
               type="button"
-              onClick={() => setEditing(true)}
+              onClick={() => { setEditing(true); setDirty(false); }}
               className="inline-flex min-h-11 items-center gap-1.5 rounded-xl bg-[#14532D] px-3.5 py-2 text-xs font-semibold text-white transition hover:bg-[#0f4324]"
             >
               <Edit3 className="w-3.5 h-3.5" />
-              <span>Edit Profile</span>
+              <span>{t('profileEdit')}</span>
+            </button>
+          )}
+          {editing && (
+            <button type="button" onClick={discardDraft} disabled={saving} className="inline-flex min-h-11 items-center rounded-xl px-3 py-2 text-xs font-semibold text-stone-700 hover:bg-stone-100 disabled:opacity-50 dark:text-stone-200 dark:hover:bg-stone-800">
+              {t('cancel')}
+            </button>
+          )}
+          {editing && activeTab !== 'activity' && activeTab !== 'account' && (
+            <button type="submit" form="farmer-profile-form" disabled={saving || !isOnline} className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-[#14532D] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#0f4324] disabled:opacity-50">
+              {saving && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+              {saving ? t('profileSaving') : t('saveChanges')}
             </button>
           )}
         </div>
@@ -544,24 +728,27 @@ export const ProfilePage: React.FC = () => {
         <LoadingSkeleton rows={4} />
       ) : error || !data ? (
         <ErrorState
-          title="Could not load farmer profile"
-          message={error || 'Profile payload empty.'}
+        title={t('profileLoadError')}
+        message={error || t('profileLoadError')}
           onRetry={loadProfile}
         />
       ) : (
-        <div className="w-full max-w-3xl space-y-6">
+        <div className="w-full max-w-5xl space-y-5">
           <section className="farmer-card flex min-w-0 items-center gap-4 p-5 sm:p-6">
             <span className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl bg-emerald-100 text-xl font-bold text-[#14532D] dark:bg-emerald-950 dark:text-emerald-200">
-              {(fullName || user?.full_name || user?.name || 'F').trim().charAt(0).toUpperCase()}
+              {getInitials(farmerName)}
             </span>
             <div className="min-w-0">
               <p className="break-words text-lg font-bold text-stone-900 dark:text-stone-100">
-                {fullName || user?.full_name || user?.name || t('navProfile')}
+                {farmerName || t('navProfile')}
               </p>
               <p className="mt-1 break-words text-sm text-stone-500 dark:text-stone-400">
-                {[region || data.farmer_profile?.region, woreda || data.farmer_profile?.woreda].filter(Boolean).join(' · ') || t('regionLabel')}
+                {[savedRegion, savedWoreda].filter(Boolean).join(' · ') || t('profileLocationNotSet')}
               </p>
             </div>
+            <span className="ml-auto hidden shrink-0 rounded-full bg-emerald-50 px-3 py-1 text-xs font-medium text-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-300 sm:inline-flex">
+              {t('profileFarmerBadge')}
+            </span>
           </section>
 
           {profileNotice && (
@@ -578,17 +765,47 @@ export const ProfilePage: React.FC = () => {
             </div>
           )}
 
+          {editing && dirty && (
+            <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-900 dark:border-amber-900/60 dark:bg-amber-950/20 dark:text-amber-200" role="status">
+              {t('profileUnsavedChanges')}
+            </div>
+          )}
+
           {!data.farmer_profile && (
             <div className="rounded-lg border border-amber-200 dark:border-amber-900/60 bg-amber-50/70 dark:bg-amber-950/20 p-4 text-xs text-amber-900 dark:text-amber-200">
-              No extended farmer profile record was returned for this account. Saving the form below will submit your profile details to <code className="font-mono">PUT /api/profile</code>.
+              {t('profileMissingRecord')}
             </div>
           )}
 
           <form
+            id="farmer-profile-form"
             onSubmit={handleSave}
             className="farmer-form farmer-card min-w-0 space-y-6 p-4 sm:p-7"
           >
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
+            <nav className="-mx-4 -mt-4 flex gap-1 overflow-x-auto border-b border-stone-200 px-4 py-2 dark:border-stone-800 sm:-mx-7 sm:-mt-7 sm:px-7" role="tablist" aria-label={t('profileTabsLabel')}>
+              {tabItems.map(({ id, label, icon: Icon }) => (
+                <button
+                  key={id}
+                  type="button"
+                  role="tab"
+                  id={`profile-tab-${id}`}
+                  aria-controls={`profile-panel-${id}`}
+                  aria-selected={activeTab === id}
+                  tabIndex={activeTab === id ? 0 : -1}
+                  onClick={() => handleTabChange(id)}
+                  className={`inline-flex min-h-11 shrink-0 items-center gap-2 rounded-xl px-3 text-xs font-semibold transition sm:px-4 ${activeTab === id ? 'bg-emerald-900 text-white shadow-sm' : 'text-stone-600 hover:bg-stone-100 dark:text-stone-300 dark:hover:bg-stone-800'}`}
+                >
+                  <Icon className="h-4 w-4" aria-hidden="true" />
+                  {label}
+                </button>
+              ))}
+            </nav>
+            {activeTab === 'personal' && <section id="profile-panel-personal" role="tabpanel" aria-labelledby="profile-tab-personal" className="space-y-5">
+              <div>
+                <h2 className="text-base font-semibold text-stone-900 dark:text-stone-100">{t('profilePersonalHeading')}</h2>
+                <p className="mt-1 text-xs text-stone-500 dark:text-stone-400">{t('profilePersonalDescription')}</p>
+              </div>
+              <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
               <div>
                 <label htmlFor="prof-name" className="block text-xs font-medium text-stone-600 dark:text-stone-400 mb-1.5">
                   {t('fullNameLabel')}
@@ -598,14 +815,14 @@ export const ProfilePage: React.FC = () => {
                   type="text"
                   disabled={!editing || saving || !isOnline}
                   value={fullName}
-                  onChange={(e) => setFullName(e.target.value)}
+                  onChange={(e) => { setFullName(e.target.value); setDirty(true); }}
                   className="w-full px-3.5 py-2 text-sm rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-900 disabled:bg-stone-100 dark:disabled:bg-stone-900/50"
                 />
               </div>
 
               <div>
                 <label className="block text-xs font-medium text-stone-600 dark:text-stone-400 mb-1.5">
-                  {t('phoneLabel')} (Read-only)
+                    {t('phoneLabel')} ({t('profileReadOnly')})
                 </label>
                 <input
                   type="text"
@@ -627,6 +844,7 @@ export const ProfilePage: React.FC = () => {
                     const nextLanguage = e.target.value as 'en' | 'am';
                     setPreferredLanguage(nextLanguage);
                     setLanguage(nextLanguage);
+                    setDirty(true);
                   }}
                   className="w-full px-3.5 py-2 text-sm rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-900 disabled:bg-stone-100 dark:disabled:bg-stone-900/50"
                 >
@@ -634,51 +852,50 @@ export const ProfilePage: React.FC = () => {
                   <option value="am">አማርኛ / Amharic (am)</option>
                 </select>
               </div>
-
-              <div>
-                <label htmlFor="prof-region" className="block text-xs font-medium text-stone-600 dark:text-stone-400 mb-1.5">
-                  {t('regionLabel')}
-                </label>
-                <input
-                  id="prof-region"
-                  type="text"
-                  disabled={!editing || saving || !isOnline}
-                  value={region}
-                  onChange={(e) => setRegion(e.target.value)}
-                  className="w-full px-3.5 py-2 text-sm rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-900 disabled:bg-stone-100 dark:disabled:bg-stone-900/50"
-                />
               </div>
+            </section>}
 
-              <div>
-                <label htmlFor="prof-woreda" className="block text-xs font-medium text-stone-600 dark:text-stone-400 mb-1.5">
-                  {t('woredaLabel')}
-                </label>
-                <input
-                  id="prof-woreda"
-                  type="text"
-                  disabled={!editing || saving || !isOnline}
-                  value={woreda}
-                  onChange={(e) => setWoreda(e.target.value)}
-                  className="w-full px-3.5 py-2 text-sm rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-900 disabled:bg-stone-100 dark:disabled:bg-stone-900/50"
-                />
-              </div>
-
-              <div>
-                <label htmlFor="prof-kebele" className="block text-xs font-medium text-stone-600 dark:text-stone-400 mb-1.5">
-                  {t('kebeleLabel')}
-                </label>
-                <input
-                  id="prof-kebele"
-                  type="text"
-                  disabled={!editing || saving || !isOnline}
-                  value={kebele}
-                  onChange={(e) => setKebele(e.target.value)}
-                  className="w-full px-3.5 py-2 text-sm rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-900 disabled:bg-stone-100 dark:disabled:bg-stone-900/50"
-                />
-              </div>
+            {activeTab === 'location' && <section id="profile-panel-location" role="tabpanel" aria-labelledby="profile-tab-location" className="space-y-5">
+            <div>
+              <h2 className="text-base font-semibold text-stone-900 dark:text-stone-100">{t('profileLocationHeading')}</h2>
+              <p className="mt-1 text-xs text-stone-500 dark:text-stone-400">{t('profileLocationDescription')}</p>
             </div>
-
-            <div className="pt-4 border-t border-stone-200 dark:border-stone-800">
+            <div className="rounded-2xl border border-stone-200 p-4 dark:border-stone-800 sm:p-5">
+              {editing ? (
+                <>
+                  <GeographySelectors
+                    value={geography}
+                    onChange={handleGeographyChange}
+                    onSelectionDetails={handleGeographyDetails}
+                    language={preferredLanguage}
+                    required={false}
+                    includeKebele
+                    verifiedKebelesOnly
+                    gridColumns
+                  />
+                  {geographyNotice && <p className="mt-3 text-xs text-amber-800 dark:text-amber-300" role="status">{geographyNotice}</p>}
+                  {(region || woreda || kebele) && (
+                    <p className="mt-3 text-xs text-stone-500 dark:text-stone-400">
+                      {t('profileCurrentLocation')}: {[region, woreda, kebele].filter(Boolean).join(' · ')}
+                    </p>
+                  )}
+                </>
+              ) : (
+                <dl className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+                  {[
+                    [t('regionLabel'), savedRegion],
+                    [t('woredaLabel'), savedWoreda],
+                    [t('kebeleLabel'), data.farmer_profile?.kebele || '—'],
+                  ].map(([label, value]) => (
+                    <div key={label}>
+                      <dt className="text-xs text-stone-500 dark:text-stone-400">{label}</dt>
+                      <dd className="mt-1 break-words text-sm font-medium text-stone-900 dark:text-stone-100">{value || '—'}</dd>
+                    </div>
+                  ))}
+                </dl>
+              )}
+            </div>
+            <div className="rounded-2xl border border-stone-200 p-4 dark:border-stone-800 sm:p-5">
               <div className="flex items-center justify-between mb-3">
                 <span className="text-xs font-semibold text-stone-700 dark:text-stone-300">
                   {t('profileGpsCoordinates')}
@@ -709,7 +926,7 @@ export const ProfilePage: React.FC = () => {
                     type="text"
                     disabled={!editing || saving || !isOnline}
                     value={latitude}
-                    onChange={(e) => setLatitude(e.target.value)}
+                    onChange={(e) => { setLatitude(e.target.value); setDirty(true); }}
                     placeholder="e.g. 9.1245"
                     className="w-full px-3.5 py-2 text-sm font-mono tabular-nums rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-900 disabled:bg-stone-100 dark:disabled:bg-stone-900/50"
                   />
@@ -723,7 +940,7 @@ export const ProfilePage: React.FC = () => {
                     type="text"
                     disabled={!editing || saving || !isOnline}
                     value={longitude}
-                    onChange={(e) => setLongitude(e.target.value)}
+                    onChange={(e) => { setLongitude(e.target.value); setDirty(true); }}
                     placeholder="e.g. 37.0561"
                     className="w-full px-3.5 py-2 text-sm font-mono tabular-nums rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-900 disabled:bg-stone-100 dark:disabled:bg-stone-900/50"
                   />
@@ -742,21 +959,28 @@ export const ProfilePage: React.FC = () => {
                 </p>
               )}
             </div>
+            </section>}
 
-            <div className="pt-4 border-t border-stone-200 dark:border-stone-800">
+            {activeTab === 'notifications' && <section id="profile-panel-notifications" role="tabpanel" aria-labelledby="profile-tab-notifications" className="space-y-5">
+            <div>
+              <h2 className="text-base font-semibold text-stone-900 dark:text-stone-100">{t('profileNotificationsHeading')}</h2>
+              <p className="mt-1 text-xs text-stone-500 dark:text-stone-400">{t('notificationPreferencesHelp')}</p>
+            </div>
+            <div className="rounded-2xl border border-stone-200 p-4 dark:border-stone-800 sm:p-5">
               <label className="flex items-start gap-2.5 text-xs text-stone-700 dark:text-stone-300 cursor-pointer">
                 <input
                   type="checkbox"
                   disabled={!editing || saving || !isOnline}
                   checked={smsOptIn}
-                  onChange={(e) => setSmsOptIn(e.target.checked)}
+                  onChange={(e) => { setSmsOptIn(e.target.checked); setDirty(true); }}
                   className="mt-0.5 rounded border-stone-300 text-emerald-800"
                 />
                 <span>{t('smsOptInLabel')}</span>
               </label>
+              <p className="ml-7 mt-2 text-[11px] leading-relaxed text-stone-500 dark:text-stone-400">{t('notificationSmsMasterHelp')}</p>
             </div>
 
-            {user?.role === 'farmer' && <section className="pt-5 border-t border-stone-200 dark:border-stone-800 space-y-4" aria-labelledby="notification-preferences-title">
+            {user?.role === 'farmer' && <section className="space-y-4" aria-labelledby="notification-preferences-title">
               <div>
                 <h2 id="notification-preferences-title" className="text-sm font-semibold text-stone-900 dark:text-stone-100">{t('notificationPreferencesTitle')}</h2>
                 <p className="mt-1 text-xs text-stone-500 dark:text-stone-400">{t('notificationPreferencesHelp')}</p>
@@ -786,7 +1010,7 @@ export const ProfilePage: React.FC = () => {
                   {pushStatus === 'enabled' ? (
                     <button
                       type="button"
-                      disabled={pushBusy || !isOnline}
+                      disabled={pushBusy || !isOnline || (editing && dirty)}
                       onClick={() => void handleDisablePush()}
                       className="inline-flex min-h-11 shrink-0 items-center justify-center rounded-lg border border-stone-300 px-4 py-2 text-xs font-semibold text-stone-700 hover:bg-white disabled:opacity-50 dark:border-stone-700 dark:text-stone-200 dark:hover:bg-stone-800"
                     >
@@ -795,7 +1019,7 @@ export const ProfilePage: React.FC = () => {
                   ) : pushStatus === 'disabled' || pushStatus === 'denied' || pushStatus === 'error' ? (
                     <button
                       type="button"
-                      disabled={pushBusy || !isOnline}
+                      disabled={pushBusy || !isOnline || (editing && dirty)}
                       onClick={() => void handleEnablePush()}
                       className="inline-flex min-h-11 shrink-0 items-center justify-center rounded-lg bg-emerald-900 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-800 disabled:opacity-50"
                     >
@@ -805,14 +1029,14 @@ export const ProfilePage: React.FC = () => {
                 </div>
                 {pushError && <p className="mt-3 text-xs text-red-700 dark:text-red-300" role="alert">{pushError}</p>}
               </div>
-              <div className="space-y-3 md:hidden">
+              <div className="space-y-3">
                 {notificationCategories.map((category) => (
-                  <div key={category} className="rounded-xl border border-stone-200 p-3 dark:border-stone-800">
+                  <div key={category} className="grid gap-3 rounded-xl border border-stone-200 p-3 dark:border-stone-800 sm:grid-cols-[minmax(0,1fr)_repeat(3,minmax(5rem,auto))] sm:items-center">
                     <p className="text-sm font-semibold text-stone-800 dark:text-stone-200">{t(`notificationCategory_${category}`)}</p>
-                    <div className="mt-3 grid grid-cols-3 gap-2">
+                    <div className="grid grid-cols-3 gap-2 sm:contents">
                       {(['in_app', 'sms', 'push'] as const).map((channel) => (
                         <label key={channel} className="flex min-h-11 items-center justify-center gap-2 rounded-lg bg-stone-50 px-2 text-xs text-stone-700 dark:bg-stone-900 dark:text-stone-300">
-                          <input type="checkbox" disabled={!editing || saving || !isOnline || (channel === 'sms' && !smsOptIn) || (channel === 'push' && pushStatus !== 'enabled')} checked={notificationPreferences.categories[category][channel]} onChange={(event) => setNotificationPreferences((current) => ({ ...current, categories: { ...current.categories, [category]: { ...current.categories[category], [channel]: event.target.checked } } }))} className="h-4 w-4 rounded border-stone-300 text-emerald-800" />
+                          <input type="checkbox" disabled={!editing || saving || !isOnline || (channel === 'sms' && !smsOptIn) || (channel === 'push' && pushStatus !== 'enabled')} checked={notificationPreferences.categories[category][channel]} onChange={(event) => { setNotificationPreferences((current) => ({ ...current, categories: { ...current.categories, [category]: { ...current.categories[category], [channel]: event.target.checked } } })); setDirty(true); }} className="h-4 w-4 rounded border-stone-300 text-emerald-800" />
                           <span>{t(channel === 'in_app' ? 'notificationInApp' : channel === 'sms' ? 'notificationSms' : 'notificationPush')}</span>
                         </label>
                       ))}
@@ -820,65 +1044,54 @@ export const ProfilePage: React.FC = () => {
                   </div>
                 ))}
               </div>
-              <div className="hidden max-w-full overflow-x-auto md:block">
-                <table className="w-full table-fixed text-xs">
-                  <thead><tr className="text-left text-stone-500"><th className="w-2/5 break-words py-2 pr-2">{t('notificationCategory')}</th><th className="w-1/5 break-words px-1 py-2">{t('notificationInApp')}</th><th className="w-1/5 break-words px-1 py-2">{t('notificationSms')}</th><th className="w-1/5 break-words px-1 py-2">{t('notificationPush')}</th></tr></thead>
-                  <tbody>{notificationCategories.map((category) => (
-                    <tr key={category} className="border-t border-stone-100 dark:border-stone-800">
-                      <th scope="row" className="break-words py-3 pr-3 text-left font-medium text-stone-800 dark:text-stone-200">{t(`notificationCategory_${category}`)}</th>
-                      {(['in_app', 'sms', 'push'] as const).map((channel) => (
-                        <td key={channel} className="px-1 py-3"><label className="inline-flex min-h-11 min-w-11 items-center justify-center gap-2 cursor-pointer">
-                          <input type="checkbox" disabled={!editing || saving || !isOnline || (channel === 'sms' && !smsOptIn) || (channel === 'push' && pushStatus !== 'enabled')} checked={notificationPreferences.categories[category][channel]} onChange={(event) => setNotificationPreferences((current) => ({ ...current, categories: { ...current.categories, [category]: { ...current.categories[category], [channel]: event.target.checked } } }))} className="h-4 w-4 rounded border-stone-300 text-emerald-800 focus:ring-emerald-700" />
-                          <span className="sr-only">{t(`notificationCategory_${category}`)} {t(channel === 'in_app' ? 'notificationInApp' : channel === 'sms' ? 'notificationSms' : 'notificationPush')}</span>
-                        </label></td>
-                      ))}
-                    </tr>
-                  ))}</tbody>
-                </table>
-              </div>
-              <p className="text-[11px] text-stone-500 dark:text-stone-400">{t('notificationSmsMasterHelp')}</p>
               <p className="text-[11px] text-stone-500 dark:text-stone-400">{t('notificationPushMasterHelp')}</p>
               <div className="grid gap-4 sm:grid-cols-2">
                 <label className="block text-xs font-medium text-stone-700 dark:text-stone-300">{t('notificationReminderTiming')}
-                  <select disabled={!editing || saving || !isOnline} value={notificationPreferences.reminder_days_before} onChange={(event) => setNotificationPreferences((current) => ({ ...current, reminder_days_before: Number(event.target.value) as 0 | 1 | 2 | 3 }))} className="mt-1.5 w-full rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-900 px-3 py-2">
+                  <select disabled={!editing || saving || !isOnline} value={notificationPreferences.reminder_days_before} onChange={(event) => { setNotificationPreferences((current) => ({ ...current, reminder_days_before: Number(event.target.value) as 0 | 1 | 2 | 3 })); setDirty(true); }} className="mt-1.5 w-full rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-900 px-3 py-2">
                     {[0, 1, 2, 3].map((days) => <option key={days} value={days}>{t(`notificationReminder_${days}`)}</option>)}
                   </select>
                 </label>
                 <label className="block text-xs font-medium text-stone-700 dark:text-stone-300">{t('notificationTimezone')}
-                  <input disabled={!editing || saving || !isOnline} value={notificationPreferences.timezone} onChange={(event) => setNotificationPreferences((current) => ({ ...current, timezone: event.target.value }))} maxLength={64} className="mt-1.5 w-full rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-900 px-3 py-2" />
+                  <input disabled={!editing || saving || !isOnline} value={notificationPreferences.timezone} onChange={(event) => { setNotificationPreferences((current) => ({ ...current, timezone: event.target.value })); setDirty(true); }} maxLength={64} className="mt-1.5 w-full rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-900 px-3 py-2" />
                 </label>
               </div>
               <div className="grid gap-4 sm:grid-cols-[1fr_1fr_1fr] items-end">
-                <label className="flex items-center gap-2 text-xs font-medium text-stone-700 dark:text-stone-300"><input type="checkbox" disabled={!editing || saving || !isOnline} checked={notificationPreferences.quiet_hours.enabled} onChange={(event) => setNotificationPreferences((current) => ({ ...current, quiet_hours: { ...current.quiet_hours, enabled: event.target.checked } }))} className="rounded border-stone-300 text-emerald-800" />{t('notificationQuietHours')}</label>
-                {(['start', 'end'] as const).map((field) => <label key={field} className="block text-xs font-medium text-stone-700 dark:text-stone-300">{t(field === 'start' ? 'notificationQuietStart' : 'notificationQuietEnd')}<input type="time" disabled={!editing || saving || !isOnline || !notificationPreferences.quiet_hours.enabled} value={notificationPreferences.quiet_hours[field]} onChange={(event) => setNotificationPreferences((current) => ({ ...current, quiet_hours: { ...current.quiet_hours, [field]: event.target.value } }))} className="mt-1.5 w-full rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-900 px-3 py-2" /></label>)}
+                <label className="flex items-center gap-2 text-xs font-medium text-stone-700 dark:text-stone-300"><input type="checkbox" disabled={!editing || saving || !isOnline} checked={notificationPreferences.quiet_hours.enabled} onChange={(event) => { setNotificationPreferences((current) => ({ ...current, quiet_hours: { ...current.quiet_hours, enabled: event.target.checked } })); setDirty(true); }} className="rounded border-stone-300 text-emerald-800" />{t('notificationQuietHours')}</label>
+                {(['start', 'end'] as const).map((field) => <label key={field} className="block text-xs font-medium text-stone-700 dark:text-stone-300">{t(field === 'start' ? 'notificationQuietStart' : 'notificationQuietEnd')}<input type="time" disabled={!editing || saving || !isOnline || !notificationPreferences.quiet_hours.enabled} value={notificationPreferences.quiet_hours[field]} onChange={(event) => { setNotificationPreferences((current) => ({ ...current, quiet_hours: { ...current.quiet_hours, [field]: event.target.value } })); setDirty(true); }} className="mt-1.5 w-full rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-900 px-3 py-2" /></label>)}
               </div>
               <p className="text-[11px] text-amber-800 dark:text-amber-300">{t('notificationCriticalPolicy')}</p>
             </section>}
+            </section>}
 
-            {editing && (
-              <div className="pt-4 border-t border-stone-200 dark:border-stone-800 flex items-center justify-end gap-3">
-                <button
-                  type="button"
-                  disabled={saving || !isOnline}
-                  onClick={() => {
-                    syncFormFromResponse(data);
-                    setEditing(false);
-                  }}
-                  className="px-4 py-2 text-xs font-medium text-stone-700 dark:text-stone-300 bg-stone-100 dark:bg-stone-800 rounded-lg cursor-pointer"
-                >
-                  {t('cancel')}
-                </button>
-                <button
-                  type="submit"
-                  disabled={saving || !isOnline}
-                  className="px-5 py-2 text-xs font-semibold text-white bg-emerald-900 hover:bg-emerald-800 rounded-lg disabled:opacity-50 cursor-pointer"
-                >
-                  {saving ? 'Saving to Server...' : t('saveChanges')}
-                </button>
+            {activeTab === 'activity' && <section id="profile-panel-activity" role="tabpanel" aria-labelledby="profile-tab-activity" className="space-y-5">
+              <div>
+                <h2 className="text-base font-semibold text-stone-900 dark:text-stone-100">{t('profileActivityHeading')}</h2>
+                <p className="mt-1 text-xs text-stone-500 dark:text-stone-400">{t('profileActivityDescription')}</p>
               </div>
-            )}
+              <div className="grid gap-4 sm:grid-cols-2">
+                <Link to="/farmer/history" className="group rounded-2xl border border-stone-200 p-5 transition hover:border-emerald-300 hover:bg-emerald-50/50 dark:border-stone-800 dark:hover:border-emerald-900 dark:hover:bg-emerald-950/20">
+                  <div className="flex items-center gap-3">
+                    <span className="flex h-11 w-11 items-center justify-center rounded-xl bg-emerald-100 text-emerald-900 dark:bg-emerald-950 dark:text-emerald-200"><UserRound className="h-5 w-5" /></span>
+                    <div><h3 className="text-sm font-semibold text-stone-900 dark:text-stone-100">{t('navHistory')}</h3><p className="mt-1 text-xs text-stone-500 dark:text-stone-400">{t('profileHistoryLinkDescription')}</p></div>
+                    <span className="ml-auto text-emerald-800 transition group-hover:translate-x-1 dark:text-emerald-300" aria-hidden="true">→</span>
+                  </div>
+                </Link>
+                <Link to="/farmer/calendar" className="group rounded-2xl border border-stone-200 p-5 transition hover:border-emerald-300 hover:bg-emerald-50/50 dark:border-stone-800 dark:hover:border-emerald-900 dark:hover:bg-emerald-950/20">
+                  <div className="flex items-center gap-3">
+                    <span className="flex h-11 w-11 items-center justify-center rounded-xl bg-lime-100 text-emerald-900 dark:bg-lime-950 dark:text-lime-200"><Sprout className="h-5 w-5" /></span>
+                    <div><h3 className="text-sm font-semibold text-stone-900 dark:text-stone-100">{t('navCalendar')}</h3><p className="mt-1 text-xs text-stone-500 dark:text-stone-400">{t('profileCalendarLinkDescription')}</p></div>
+                    <span className="ml-auto text-emerald-800 transition group-hover:translate-x-1 dark:text-emerald-300" aria-hidden="true">→</span>
+                  </div>
+                </Link>
+              </div>
+            </section>}
           </form>
-          {user?.role === 'farmer' && (
+          {activeTab === 'account' && user?.role === 'farmer' && (
+            <section id="profile-panel-account" role="tabpanel" aria-labelledby="profile-tab-account" className="space-y-5">
+              <div>
+                <h2 className="text-base font-semibold text-stone-900 dark:text-stone-100">{t('profileAccountHeading')}</h2>
+                <p className="mt-1 text-xs text-stone-500 dark:text-stone-400">{t('profileAccountDescription')}</p>
+              </div>
             <section className="rounded-xl border border-red-200 dark:border-red-900/70 bg-red-50/60 dark:bg-red-950/20 p-5 sm:p-6" aria-labelledby="delete-account-title">
               <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
                 <div>
@@ -890,6 +1103,7 @@ export const ProfilePage: React.FC = () => {
                   <Trash2 className="h-4 w-4" /> {t('profileDeleteAccountAction')}
                 </button>
               </div>
+            </section>
             </section>
           )}
         </div>

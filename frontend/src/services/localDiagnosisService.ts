@@ -2,7 +2,6 @@ import type * as tfTypes from '@tensorflow/tfjs';
 import { offlineDiagnosisStore } from './offlineDiagnosisStore';
 const MODEL_URL = `${import.meta.env.BASE_URL}models/maize/model.json`;
 const MODEL_CACHE = 'maizecare-maize-model-v1';
-const SHELL_CACHE = 'maizecare-shell-v3';
 const CLASS_NAMES = [
   'Northern Leaf Blight',
   'Common Rust',
@@ -64,40 +63,11 @@ async function readModelResource(
   return response;
 }
 
-async function cacheLoadedRuntimeAssets(): Promise<void> {
-  if (!navigator.onLine || typeof caches === 'undefined') return;
-  const cache = await caches.open(SHELL_CACHE);
-  const urls = performance
-    .getEntriesByType('resource')
-    .map((entry) => entry.name)
-    .filter((rawUrl) => {
-      try {
-        const url = new URL(rawUrl);
-        return url.origin === window.location.origin &&
-          !url.pathname.includes('/api/') &&
-          /\.(m?js|css)$/.test(url.pathname);
-      } catch {
-        return false;
-      }
-    });
-
-  await Promise.all(urls.map(async (url) => {
-    if (await cache.match(url)) return;
-    try {
-      const response = await fetch(url, { credentials: 'same-origin' });
-      if (response.ok) await cache.put(url, response);
-    } catch {
-      // Keep online inference usable if an optional asset cache write fails.
-    }
-  }));
-}
-
 let tfRuntime: typeof import('@tensorflow/tfjs') | null = null;
 
 async function getTensorflow(): Promise<typeof import('@tensorflow/tfjs')> {
   if (!tfRuntime) {
     tfRuntime = await import('@tensorflow/tfjs');
-    await cacheLoadedRuntimeAssets();
   }
   return tfRuntime;
 }

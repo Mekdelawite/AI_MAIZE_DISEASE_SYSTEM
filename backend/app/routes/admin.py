@@ -47,6 +47,8 @@ from backend.app.models.administrative_division import (
     GeographyWoreda,
 )
 from backend.app.models.extension_agent import ExtensionAgent
+from backend.app.models.extension_agent_activation import ExtensionAgentActivation
+from backend.app.models.extension_agent_assignment_history import ExtensionAgentAssignmentHistory
 from backend.app.models.user import User
 from backend.app.models.extension_comment import ExtensionComment
 from backend.app.models.discussion_post import DiscussionPost
@@ -444,7 +446,10 @@ def get_extension_agent_geography():
             )
         rows = (
             GeographyKebele.query
-            .filter_by(woreda_id=parent_id, verification_status="verified")
+            .filter(
+                GeographyKebele.woreda_id == parent_id,
+                GeographyKebele.verification_status == "verified",
+            )
             .order_by(GeographyKebele.name_en)
             .all()
         )
@@ -648,6 +653,18 @@ def delete_extension_agent(user_id: int):
         )
 
     try:
+        # Assignment history is protected by a RESTRICT foreign key.
+        if ExtensionAgentAssignmentHistory.query.filter_by(user_id=user_id).first():
+            return error_response(
+                "EXTENSION_AGENT_HISTORY_EXISTS",
+                "This agent has assignment history and cannot be permanently deleted.",
+                409,
+            )
+
+        ExtensionAgentActivation.query.filter_by(
+            user_id=user_id
+        ).delete(synchronize_session=False)
+
         # Remove authored material whose ownership cannot be left null.
         DiscussionReply.query.filter_by(
             extension_agent_id=user_id
@@ -783,6 +800,29 @@ def update_user_status(
     try:
 
         account = AdminService.get_user_by_id(user_id)
+        if not is_active and account.role == "admin":
+            if account.is_active:
+                active_admins = (
+                    User.query
+                    .filter_by(role="admin", is_active=True)
+                    .order_by(User.id)
+                    .with_for_update()
+                    .all()
+                )
+                if len(active_admins) <= 1:
+                    return error_response(
+                        "LAST_ACTIVE_ADMIN_FORBIDDEN",
+                        "You cannot deactivate the last active administrator account.",
+                        403,
+                    )
+
+            if str(get_jwt_identity()) == str(user_id):
+                return error_response(
+                    "ADMIN_SELF_DEACTIVATION_FORBIDDEN",
+                    "You cannot deactivate your own administrator account.",
+                    403,
+                )
+
         if account.role == "extension_agent":
             user = AdminService.set_extension_agent_status(
                 user_id,

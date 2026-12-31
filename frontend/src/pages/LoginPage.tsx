@@ -15,7 +15,8 @@ import { useAuth } from '../context/AuthContext';
 import { UserRole } from '../types/api';
 
 export const LoginPage: React.FC = () => {
-  const { t, notify } = useApp();
+  const { t, notify, connectionStatus, isStandalone } = useApp();
+  const compactLogin = isStandalone || connectionStatus === 'offline' || connectionStatus === 'unavailable';
 
   const {
     login,
@@ -151,12 +152,12 @@ export const LoginPage: React.FC = () => {
                   {t('passwordLabel')}
                 </label>
 
-                <Link
+                {!compactLogin && <Link
                   to="/recover-password"
                   className="text-xs text-emerald-800 dark:text-emerald-400 hover:underline"
                 >
                   {t('forgotPasswordLink')}
-                </Link>
+                </Link>}
               </div>
 
               <div className="relative">
@@ -216,7 +217,7 @@ export const LoginPage: React.FC = () => {
             </div>
           )}
 
-          <div className="mt-6 pt-5 border-t border-stone-200 dark:border-stone-800 text-center text-xs text-stone-600 dark:text-stone-400">
+          {!compactLogin && <div className="mt-6 pt-5 border-t border-stone-200 dark:border-stone-800 text-center text-xs text-stone-600 dark:text-stone-400">
             <span>{t('noAccountPrompt')} </span>
 
             <Link
@@ -225,7 +226,7 @@ export const LoginPage: React.FC = () => {
             >
               {t('register')}
             </Link>
-          </div>
+          </div>}
         </div>
       </div>
     </PublicLayout>

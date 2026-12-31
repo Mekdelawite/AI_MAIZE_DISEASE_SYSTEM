@@ -30,6 +30,7 @@ export interface FarmerProfile {
   region?: string;
   woreda?: string;
   kebele?: string;
+  kebele_id?: number | string | null;
   latitude?: number | null;
   longitude?: number | null;
   sms_opt_in?: boolean;

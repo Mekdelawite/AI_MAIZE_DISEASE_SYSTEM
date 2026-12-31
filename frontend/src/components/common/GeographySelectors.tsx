@@ -9,7 +9,7 @@ export type GeographySelectionDetails = GeographySelection & {
   kebele: string;
 };
 
-export function GeographySelectors({ value, onChange, required = true, includeKebele = true, onSelectionDetails, language = 'en', verifiedKebelesOnly = false, manualKebele = false, manualName = '', onManualNameChange }: {
+export function GeographySelectors({ value, onChange, required = true, includeKebele = true, onSelectionDetails, language = 'en', verifiedKebelesOnly = false, manualKebele = false, manualName = '', onManualNameChange, gridColumns = false }: {
   value: GeographySelection;
   onChange: (selection: GeographySelection) => void;
   required?: boolean;
@@ -20,6 +20,7 @@ export function GeographySelectors({ value, onChange, required = true, includeKe
   manualKebele?: boolean;
   manualName?: string;
   onManualNameChange?: (name: string) => void;
+  gridColumns?: boolean;
 }) {
   const [regions, setRegions] = useState<GeographyOption[]>([]);
   const [zones, setZones] = useState<GeographyOption[]>([]);
@@ -89,7 +90,7 @@ export function GeographySelectors({ value, onChange, required = true, includeKe
   const displayLabels = language === 'am'
     ? { region: 'ክልል', zone: 'ዞን', woreda: 'ወረዳ', kebele: 'ቀበሌ' }
     : { region: 'Region', zone: 'Zone', woreda: 'Woreda', kebele: 'Kebele' };
-  return <div className="space-y-3">
+  return <div className={gridColumns ? 'grid grid-cols-1 gap-4 sm:grid-cols-2' : 'space-y-3'}>
     {Object.values(errors).some(Boolean) && <div role="alert" className="text-xs text-red-700 dark:text-red-300">
       <p>Unable to load location options. {Object.values(errors).find(Boolean)}</p>
       <button type="button" className="underline" onClick={() => { locationService.clearCache(); setAttempt((n) => n + 1); }}>Retry</button>

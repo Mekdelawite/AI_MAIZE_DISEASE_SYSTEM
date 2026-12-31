@@ -2,14 +2,19 @@ import React from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useApp } from '../../context/AppContext';
 import { useAuth } from '../../context/AuthContext';
+import { PwaInstallEntry } from '../common/PwaInstallEntry';
 import { getDefaultHomeForRole } from './ProtectedRoute';
 
 export const PublicLayout: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const { t, language, setLanguage, theme, toggleTheme } = useApp();
+  const { t, language, setLanguage, theme, toggleTheme, connectionStatus, isStandalone } = useApp();
   const { isAuthenticated, effectiveRole } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
   const isAboutPage = location.pathname === '/about';
+  const isLandingPage = location.pathname === '/';
+  const compactLogin = location.pathname === '/login' && (
+    isStandalone || connectionStatus === 'offline' || connectionStatus === 'unavailable'
+  );
 
   const handlePrimaryCta = () => {
     if (isAuthenticated && effectiveRole) {
@@ -22,7 +27,7 @@ export const PublicLayout: React.FC<{ children: React.ReactNode }> = ({ children
   return (
     <div className="min-h-screen flex flex-col bg-[#FAF8F5] dark:bg-[#0C1310] text-stone-900 dark:text-stone-100">
       {/* Strict 3-Zone Top Bar Contract */}
-      <header className="sticky top-0 z-30 flex items-center justify-between gap-8 px-6 py-4 border-b border-stone-200/80 dark:border-stone-800/80 bg-[#FAF8F5]/95 dark:bg-[#0C1310]/95 backdrop-blur-xs">
+      {!compactLogin && <header className="sticky top-0 z-30 flex items-center justify-between gap-8 px-6 py-4 border-b border-stone-200/80 dark:border-stone-800/80 bg-[#FAF8F5]/95 dark:bg-[#0C1310]/95 backdrop-blur-xs">
         {/* Zone 1: Single text element wordmark */}
         <Link
           to="/"
@@ -89,12 +94,12 @@ export const PublicLayout: React.FC<{ children: React.ReactNode }> = ({ children
             {t('diagnoseLeaf')}
           </button>
         </div>
-      </header>
+      </header>}
 
       <main className="flex-1">{children}</main>
 
       {/* Quiet Footer with language/theme controls and navigation links */}
-      <footer className="border-t border-stone-200 dark:border-stone-800 bg-white dark:bg-[#101814] py-12 px-6">
+      {!compactLogin && <footer className="border-t border-stone-200 dark:border-stone-800 bg-white dark:bg-[#101814] py-12 px-6">
         <div className="max-w-7xl mx-auto flex flex-col md:flex-row items-start md:items-center justify-between gap-8">
           <div>
             <p className="text-base font-bold text-emerald-950 dark:text-emerald-200 font-display">
@@ -103,6 +108,7 @@ export const PublicLayout: React.FC<{ children: React.ReactNode }> = ({ children
             <p className="mt-1 text-xs text-stone-600 dark:text-stone-400 max-w-md">
               {t('brandSubtitle')} · Ethiopian Smallholder Maize Advisory & Extension System
             </p>
+            {!isLandingPage && <PwaInstallEntry />}
           </div>
 
           <div className="flex flex-wrap items-center gap-6 text-xs text-stone-600 dark:text-stone-400">
@@ -159,7 +165,7 @@ export const PublicLayout: React.FC<{ children: React.ReactNode }> = ({ children
             </button>
           </div>
         </div>
-      </footer>
+      </footer>}
     </div>
   );
 };

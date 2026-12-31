@@ -147,7 +147,10 @@ def get_public_geography():
             return error_response("MISSING_GEOGRAPHY_PARENT", "parent_id (Woreda ID) is required for kebeles.", 400)
         if db.session.get(GeographyWoreda, parent_id) is None:
             return error_response("INVALID_GEOGRAPHY_PARENT", "The specified Woreda does not exist.", 400)
-        rows = GeographyKebele.query.filter_by(woreda_id=parent_id, verification_status="verified").order_by(GeographyKebele.name_en).all()
+        rows = GeographyKebele.query.filter(
+            GeographyKebele.woreda_id == parent_id,
+            GeographyKebele.verification_status == "verified",
+        ).order_by(GeographyKebele.name_en).all()
         data = [{"id": row.id, "name_en": row.name_en, "name_local": row.name_local, "parent_id": row.woreda_id} for row in rows]
     return success_response(data)
 

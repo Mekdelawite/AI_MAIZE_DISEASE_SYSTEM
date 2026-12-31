@@ -7,6 +7,7 @@ export interface UpdateProfilePayload {
   region?: string;
   woreda?: string;
   kebele?: string;
+  kebele_id?: string | number;
   latitude?: number | null;
   longitude?: number | null;
   sms_opt_in?: boolean;

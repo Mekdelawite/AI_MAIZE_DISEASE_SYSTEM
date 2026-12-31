@@ -1,11 +1,15 @@
 import {createRoot} from 'react-dom/client';
 import App from './App.tsx';
 import './index.css';
+import './services/pwaInstall';
 
 if ('serviceWorker' in navigator && import.meta.env.PROD) {
   window.addEventListener('load', () => {
     void navigator.serviceWorker
-      .register(`${import.meta.env.BASE_URL}service-worker.js`, { updateViaCache: 'none' })
+      .register(`${import.meta.env.BASE_URL}service-worker.js`, {
+        scope: import.meta.env.BASE_URL,
+        updateViaCache: 'none',
+      })
       .then((registration) => {
         // Check for a changed worker immediately; install precaches the exact
         // hashed assets from this build before the new worker takes control.
