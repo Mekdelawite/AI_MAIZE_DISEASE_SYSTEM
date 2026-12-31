@@ -142,13 +142,25 @@ class SMSService:
         except ElementTree.ParseError:
             return {"raw_body": response_body}
 
-        message_element = root.find(
-            ".//SMSMessageData/Message"
-        )
+        def strip_namespace(tag: str) -> str:
+            return tag.rsplit("}", 1)[-1]
 
-        recipient_element = root.find(
-            ".//SMSMessageData/Recipients/Recipient"
-        )
+        def find_element(element: ElementTree.Element, *names: str) -> ElementTree.Element | None:
+            for candidate in element.iter():
+                if strip_namespace(candidate.tag) in names:
+                    return candidate
+            return None
+
+        def findtext(element: ElementTree.Element, name: str) -> str | None:
+            found = find_element(element, name)
+            return found.text if found is not None else None
+
+        message_element = find_element(root, "Message")
+        recipient_elements = [
+            candidate
+            for candidate in root.iter()
+            if strip_namespace(candidate.tag) == "Recipient"
+        ]
 
         result: dict[str, Any] = {
             "message": (
@@ -159,19 +171,14 @@ class SMSService:
             "recipients": [],
         }
 
-        if recipient_element is not None:
+        for recipient_element in recipient_elements:
             recipient = {
-                "number": recipient_element.findtext("number"),
-                "cost": recipient_element.findtext("cost"),
-                "status": recipient_element.findtext("status"),
-                "statusCode": recipient_element.findtext(
-                    "statusCode"
-                ),
-                "messageId": recipient_element.findtext(
-                    "messageId"
-                ),
+                "number": findtext(recipient_element, "number"),
+                "cost": findtext(recipient_element, "cost"),
+                "status": findtext(recipient_element, "status"),
+                "statusCode": findtext(recipient_element, "statusCode"),
+                "messageId": findtext(recipient_element, "messageId"),
             }
-
             result["recipients"].append(recipient)
 
         return result
@@ -461,7 +468,9 @@ class SMSService:
         """Map provider status codes to application statuses."""
 
         if status_code == "101":
-            return "sent"
+            # Status 101 is provider acceptance/submission, not evidence that
+            # the handset received the message.
+            return "submitted"
 
         if status_code in {"102", "103"}:
             return "submitted"

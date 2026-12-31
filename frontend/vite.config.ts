@@ -5,20 +5,20 @@ import path from 'path';
 import {defineConfig, type Plugin} from 'vite';
 
 const injectServiceWorkerPrecache = (): Plugin => {
-  let outputDirectory: string | undefined;
   return {
     name: 'maizecare-service-worker-precache',
-    configResolved(config) {
-      if (config.command === 'build') outputDirectory = path.resolve(config.root, config.build.outDir);
-    },
-    async closeBundle() {
-      if (!outputDirectory) return;
+    async writeBundle(outputOptions) {
+      if (!outputOptions.dir) {
+        throw new Error('Vite did not provide an output directory for service-worker precache generation.');
+      }
+      const outputDirectory = path.resolve(outputOptions.dir);
 
       const manifestPath = path.join(outputDirectory, '.vite', 'manifest.json');
       const manifest = JSON.parse(await readFile(manifestPath, 'utf8')) as Record<string, {
         src?: string;
         file?: string;
         css?: string[];
+        assets?: string[];
         imports?: string[];
         dynamicImports?: string[];
         isEntry?: boolean;
@@ -30,33 +30,56 @@ const injectServiceWorkerPrecache = (): Plugin => {
         Object.keys(manifest).find((key) => manifest[key].isEntry);
       if (!entryKey) throw new Error('Vite manifest is missing the frontend entry point.');
 
-      const criticalAssets = new Set<string>();
-      const visited = new Set<string>();
-      const visit = (key: string, includeDynamicImports: boolean): void => {
-        const visitKey = `${key}:${includeDynamicImports}`;
-        if (visited.has(visitKey)) return;
-        visited.add(visitKey);
+      const farmerPageSources = [
+        'src/pages/LoginPage.tsx',
+        'src/pages/FarmerDashboardPage.tsx',
+        'src/pages/DiagnosisPage.tsx',
+        'src/pages/DiagnosisResultPage.tsx',
+        'src/pages/DiagnosisHistoryPage.tsx',
+        'src/pages/DiagnosisDetailPage.tsx',
+        'src/pages/ProfilePage.tsx',
+      ];
+      const visit = (
+        key: string,
+        files: Set<string>,
+        visited: Set<string>,
+      ): void => {
+        if (visited.has(key)) return;
+        visited.add(key);
         const asset = manifest[key];
         if (!asset) throw new Error(`Vite manifest is missing an imported asset: ${key}`);
-        if (asset.file) criticalAssets.add(asset.file);
-        asset.css?.forEach((fileName) => criticalAssets.add(fileName));
-        asset.imports?.forEach((dependency) => visit(dependency, includeDynamicImports));
-        if (includeDynamicImports) {
-          asset.dynamicImports?.forEach((dependency) => visit(dependency, true));
-        }
+        if (asset.file && /\.(m?js|css)$/.test(asset.file)) files.add(asset.file);
+        asset.css?.forEach((fileName) => files.add(fileName));
+        asset.assets?.forEach((fileName) => files.add(fileName));
+        asset.imports?.forEach((dependency) =>
+          visit(dependency, files, visited),
+        );
       };
 
-      // Lazy route chunks are only requested when a user opens that page.
-      // Precache the complete dynamic-import graph so navigation to any
-      // application route can still boot the React shell while offline.
-      visit(entryKey, true);
+      const coreAssets = new Set<string>();
+      visit(entryKey, coreAssets, new Set());
+      const loginKey = findManifestKey('src/pages/LoginPage.tsx');
+      if (!loginKey) throw new Error('Vite manifest is missing the farmer login page.');
+      visit(loginKey, coreAssets, new Set());
+
+      const farmerAssets = new Set<string>();
+      for (const source of farmerPageSources.slice(1)) {
+        const key = findManifestKey(source);
+        if (!key) throw new Error(`Vite manifest is missing an offline farmer page: ${source}`);
+        visit(key, farmerAssets, new Set());
+      }
+      const tensorflowKey = findManifestKey('node_modules/@tensorflow/tfjs/dist/index.js');
+      if (!tensorflowKey) throw new Error('Vite manifest is missing TensorFlow.js.');
+      visit(tensorflowKey, farmerAssets, new Set());
 
       const workerPath = path.join(outputDirectory, 'service-worker.js');
       const source = await readFile(workerPath, 'utf8');
-      await writeFile(workerPath, source.replace(
-        "'__MAIZECARE_CRITICAL_ASSETS__'",
-        JSON.stringify([...criticalAssets]),
-      ));
+      await writeFile(
+        workerPath,
+        source
+          .replace("'__MAIZECARE_CORE_ASSETS__'", JSON.stringify([...coreAssets]))
+          .replace("'__MAIZECARE_FARMER_ASSETS__'", JSON.stringify([...farmerAssets])),
+      );
       },
     };
 };

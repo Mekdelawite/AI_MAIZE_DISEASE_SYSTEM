@@ -1,9 +1,9 @@
 {
-  "id": "/",
+  "id": "/login",
   "name": "MaizeCare AI",
   "short_name": "MaizeCare",
   "description": "AI-powered maize disease detection and crop advisory for farmers.",
-  "start_url": "/",
+  "start_url": "/login",
   "scope": "/",
   "display": "standalone",
   "orientation": "portrait",

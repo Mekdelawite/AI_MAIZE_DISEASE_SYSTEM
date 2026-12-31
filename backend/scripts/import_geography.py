@@ -115,6 +115,97 @@ def load_kebele_document(path: str | Path) -> dict[str, Any]:
     return document
 
 
+def load_repository_hierarchy(path: str | Path) -> dict[str, Any]:
+    """Convert Abdu1269/ethiopian-location-data hierarchy JSON to app input."""
+    try:
+        with Path(path).open("r", encoding="utf-8") as source:
+            regions = json.load(source)
+    except (OSError, json.JSONDecodeError) as exc:
+        raise GeographyImportError(f"Could not read hierarchy dataset {path}: {exc}") from exc
+    if not isinstance(regions, list) or not regions:
+        raise GeographyImportError("Hierarchy dataset root must be a non-empty array.")
+
+    normalized_regions: list[dict[str, Any]] = []
+    normalized_zones: list[dict[str, Any]] = []
+    normalized_woredas: list[dict[str, Any]] = []
+    normalized_kebeles: list[dict[str, Any]] = []
+
+    def corrected_name(value: Any) -> Any:
+        if isinstance(value, str):
+            return value.replace("ASTE TEWODROS", "ATSE TEWODROS")
+        return value
+
+    for region_index, region in enumerate(regions, start=1):
+        if not isinstance(region, dict):
+            raise GeographyImportError(f"regions[{region_index}] must be an object.")
+        region_id_value = region.get("id", region_index)
+        region_id = f"region-{region_id_value}"
+        normalized_regions.append({
+            "id": region_id,
+            "name_en": region.get("name"),
+            "name_local": region.get("nameAmharic"),
+            "parent_id": None,
+        })
+
+        for zone_index, zone in enumerate(region.get("zones") or [], start=1):
+            if not isinstance(zone, dict):
+                raise GeographyImportError(f"Region {region_id} contains an invalid zone.")
+            zone_id_value = zone.get("id", zone_index)
+            zone_id = f"zone-{region_id_value}-{zone_id_value}"
+            normalized_zones.append({
+                "id": zone_id,
+                "name_en": corrected_name(zone.get("name")),
+                "name_local": corrected_name(zone.get("nameAmharic")),
+                "parent_id": region_id,
+            })
+
+            for woreda_index, woreda in enumerate(zone.get("woredas") or [], start=1):
+                if not isinstance(woreda, dict):
+                    raise GeographyImportError(f"Zone {zone_id} contains an invalid woreda.")
+                woreda_id_value = woreda.get("id", woreda_index)
+                woreda_id = f"woreda-{region_id_value}-{zone_id_value}-{woreda_id_value}"
+                normalized_woredas.append({
+                    "id": woreda_id,
+                    "name_en": corrected_name(woreda.get("name")),
+                    "name_local": corrected_name(woreda.get("nameAmharic")),
+                    "parent_id": zone_id,
+                })
+
+                for kebele_index, kebele in enumerate(woreda.get("kebeles") or [], start=1):
+                    if not isinstance(kebele, dict):
+                        raise GeographyImportError(f"Woreda {woreda_id} contains an invalid kebele.")
+                    kebele_id_value = kebele.get("id", kebele_index)
+                    list_order = kebele.get("listOrder", kebele_index)
+                    kebele_id = f"kebele-{region_id_value}-{zone_id_value}-{woreda_id_value}-{kebele_id_value}-{list_order}"
+                    normalized_kebeles.append({
+                        "id": kebele_id,
+                        "name_en": corrected_name(kebele.get("name")),
+                        "name_local": corrected_name(kebele.get("nameAmharic")),
+                        "woreda_id": woreda_id,
+                    })
+
+    if not normalized_kebeles:
+        raise GeographyImportError("Hierarchy dataset contains no Kebeles.")
+
+    kebele_document = {
+        "metadata": {
+            "source": "Abdu1269/ethiopian-location-data",
+            "version": "repository-main",
+            "attribution": "https://github.com/Abdu1269/ethiopian-location-data",
+            "license": "MIT",
+            "retrieved_at": "2026-12-26T00:00:00Z",
+            "complete": True,
+        },
+        "kebeles": normalized_kebeles,
+    }
+    return {
+        "regions": normalized_regions,
+        "zones": normalized_zones,
+        "woredas": normalized_woredas,
+        "kebele_document": kebele_document,
+    }
+
+
 def validate_kebele_document(document: dict[str, Any]) -> tuple[dict[str, Any], list[dict[str, Any]]]:
     metadata = document.get("metadata")
     if not isinstance(metadata, dict):
@@ -402,10 +493,19 @@ def _write_upserts(data: dict[str, Any], existing: dict[str, list[Any]], *, repl
             if row is None:
                 row = model(**values)
                 db.session.add(row)
+                if level == "kebeles" and record["id"].startswith("kebele-"):
+                    row.verification_status = "verified"
                 result[level]["created"] += 1
-            elif _same_record(row, values):
-                result[level]["skipped"] += 1
             else:
+                if level == "kebeles" and record["id"].startswith("kebele-"):
+                    row.verification_status = "verified"
+                if _same_record(row, values) and not (
+                    level == "kebeles"
+                    and record["id"].startswith("kebele-")
+                    and row.verification_status != "verified"
+                ):
+                    result[level]["skipped"] += 1
+                    continue
                 for key, value in values.items():
                     setattr(row, key, value)
                 result[level]["updated"] += 1
@@ -566,7 +666,11 @@ def _print_summary(result: dict[str, Any]) -> None:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--kebele-data", required=True, help="Path to attributed normalized Kebele JSON.")
+    parser.add_argument("--kebele-data", help="Path to attributed normalized Kebele JSON.")
+    parser.add_argument(
+        "--hierarchy-data",
+        help="Path to Abdu1269/ethiopian-location-data data/ethiopia_hierarchy.json.",
+    )
     parser.add_argument("--apply", action="store_true", help="Write an idempotent upsert; default is dry-run.")
     parser.add_argument("--replace", action="store_true", help="Replace stale geography after mapping/backup checks.")
     parser.add_argument("--confirm-database", help="Must equal ai_maize_disease for --replace.")
@@ -577,8 +681,19 @@ def main(argv: list[str] | None = None) -> int:
     try:
         config = get_config("development")
         database_name = assert_local_development_database(config.SQLALCHEMY_DATABASE_URI)
-        kebele_document = load_kebele_document(args.kebele_data)
-        data = validate_dataset(fetch_level("regions"), fetch_level("zones"), fetch_level("woredas"), kebele_document)
+        if args.hierarchy_data:
+            repository = load_repository_hierarchy(args.hierarchy_data)
+            data = validate_dataset(
+                repository["regions"],
+                repository["zones"],
+                repository["woredas"],
+                repository["kebele_document"],
+            )
+        else:
+            if not args.kebele_data:
+                parser.error("--kebele-data is required unless --hierarchy-data is supplied.")
+            kebele_document = load_kebele_document(args.kebele_data)
+            data = validate_dataset(fetch_level("regions"), fetch_level("zones"), fetch_level("woredas"), kebele_document)
         app = Flask("maizecare-geography-import")
         app.config.from_object(config)
         db.init_app(app)

@@ -44,6 +44,35 @@ def _validated(kebeles=None):
     return importer.validate_dataset(*_sources(), _document(kebeles))
 
 
+def test_load_repository_hierarchy_normalizes_nested_records(tmp_path):
+    source = tmp_path / "hierarchy.json"
+    source.write_text(
+        '[{"id": 1, "name": "Region", "nameAmharic": "ክልል", "zones": ['
+        '{"id": 2, "name": "Zone", "woredas": ['
+        '{"id": 3, "name": "Woreda", "kebeles": ['
+        '{"id": 4, "name": "ASTE TEWODROS", "nameAmharic": "ASTe", "listOrder": 5}'
+        ']}]}]}]',
+        encoding="utf-8",
+    )
+
+    hierarchy = importer.load_repository_hierarchy(source)
+    data = importer.validate_dataset(
+        hierarchy["regions"],
+        hierarchy["zones"],
+        hierarchy["woredas"],
+        hierarchy["kebele_document"],
+    )
+
+    assert data["regions"][0]["id"] == "region-1"
+    assert data["zones"][0]["id"] == "zone-1-2"
+    assert data["zones"][0]["parent_id"] == "region-1"
+    assert data["woredas"][0]["id"] == "woreda-1-2-3"
+    assert data["woredas"][0]["parent_id"] == "zone-1-2"
+    assert data["kebeles"][0]["id"] == "kebele-1-2-3-4-5"
+    assert data["kebeles"][0]["name_en"] == "ATSE TEWODROS"
+    assert data["kebeles"][0]["parent_id"] == "woreda-1-2-3"
+
+
 def test_four_level_import_is_idempotent_and_links_parents(database):
     data = _validated()
     first = importer.execute_import(data, apply=True)

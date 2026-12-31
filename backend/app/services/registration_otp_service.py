@@ -518,6 +518,7 @@ class RegistrationOTPService:
         if activation.verification_method != "sms":
             raise RegistrationOTPError("The selected activation method is not supported.")
         code = cls._generate_otp()
+        activation_url = f"{frontend_url}/activate-extension-agent"
         activation.otp_hash = cls._hash_otp(code)
         activation.otp_expires_at = now + timedelta(minutes=cls.OTP_EXPIRES_MINUTES)
         activation.activation_token_hash = None
@@ -536,14 +537,25 @@ class RegistrationOTPService:
                 "Dispatching extension-agent activation notification for user_id=%s channel=sms",
                 user_id,
             )
+            # Safely resolve kebele name to avoid AttributeError if kebele record is missing
+            kebele_name = None
+            if agent.kebele_id:
+                kebele_record = db.session.get(GeographyKebele, agent.kebele_id)
+                if kebele_record is not None:
+                    kebele_name = kebele_record.name_en
+                else:
+                    current_app.logger.warning(
+                        "Extension agent user_id=%s has kebele_id=%s but the kebele record was not found.",
+                        user_id,
+                        agent.kebele_id,
+                    )
             result = SMSService.send_sms(
                 user.phone_number,
                 (
-                    f"MaizeCare extension-agent confirmation code is {code}. "
-                    f"It expires in {cls.OTP_EXPIRES_MINUTES} minutes. "
-                    f"Activate your account and set your password: "
-                    f"{frontend_url}/activate-extension-agent. "
-                    "Do not share this code."
+                    f"MaizeCare activation code: {code}. "
+                    f"Expires in {cls.OTP_EXPIRES_MINUTES} minutes. "
+                    f"Open {activation_url} to enter your registered phone number "
+                    "and code. Do not share."
                 ),
                 recipient_type="extension_agent",
                 notification_type="extension_agent_activation",
@@ -551,14 +563,8 @@ class RegistrationOTPService:
                 user_id=user.id,
                 region=agent.region,
                 woreda=agent.woreda,
-                kebele=(
-                    db.session.get(
-                        GeographyKebele,
-                        agent.kebele_id,
-                    ).name_en
-                    if agent.kebele_id
-                    else None
-                ),
+                kebele=kebele_name,
+                redact_message=True,
             )
             current_app.logger.info(
                 "Extension-agent activation notification provider response for user_id=%s channel=sms http_status=%s provider_status=%s",
@@ -592,6 +598,11 @@ class RegistrationOTPService:
             restore_failed_delivery_state()
             raise exc
         except Exception as exc:
+            current_app.logger.exception(
+                "Unexpected error while sending extension-agent activation SMS for user_id=%s: %s",
+                user_id,
+                exc,
+            )
             restore_failed_delivery_state()
             raise RegistrationOTPDeliveryError("Unable to deliver the activation code. An administrator can resend it.") from exc
         return {"expires_in_seconds": cls.OTP_EXPIRES_MINUTES * 60, "resend_after_seconds": cls.RESEND_COOLDOWN_SECONDS}

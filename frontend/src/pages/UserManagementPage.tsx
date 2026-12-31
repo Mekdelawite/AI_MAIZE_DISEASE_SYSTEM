@@ -8,12 +8,14 @@ import {
 } from '../components/common/FeedbackStates';
 import { AppShell } from '../components/layout/AppShell';
 import { useApp } from '../context/AppContext';
+import { useAuth } from '../context/AuthContext';
 import { adminService } from '../services/adminService';
 import { UserRecord } from '../types/api';
 import { formatDateTime } from '../utils/media';
 
 export const UserManagementPage: React.FC = () => {
   const { t, notify } = useApp();
+  const { user: currentUser } = useAuth();
 
   const [users, setUsers] = useState<UserRecord[]>([]);
   const [loading, setLoading] = useState(true);
@@ -184,6 +186,8 @@ export const UserManagementPage: React.FC = () => {
               <tbody className="divide-y divide-stone-200 dark:divide-stone-800">
                 {users.map((u) => {
                   const isActive = u.is_active !== false;
+                  const isCurrentAdmin =
+                    currentUser?.role === 'admin' && String(currentUser.id) === String(u.id);
                   return (
                     <tr key={String(u.id)} className="hover:bg-stone-50/80 dark:hover:bg-stone-800/40">
                       <td className="py-3 px-4 font-mono tabular-nums text-xs text-stone-500">
@@ -214,13 +218,21 @@ export const UserManagementPage: React.FC = () => {
                         <button
                           type="button"
                           onClick={() => setPendingToggleUser(u)}
+                          disabled={isCurrentAdmin && isActive}
+                          title={
+                            isCurrentAdmin && isActive
+                              ? 'You cannot deactivate your own administrator account.'
+                              : undefined
+                          }
                           className={`text-xs font-medium hover:underline cursor-pointer whitespace-nowrap ${
-                            isActive
+                            isCurrentAdmin && isActive
+                              ? 'cursor-not-allowed text-stone-400 dark:text-stone-500'
+                              : isActive
                               ? 'text-red-700 dark:text-red-400'
                               : 'text-emerald-800 dark:text-emerald-400'
                           }`}
                         >
-                          {isActive ? 'Deactivate' : 'Activate'}
+                          {isCurrentAdmin && isActive ? 'Current admin' : isActive ? 'Deactivate' : 'Activate'}
                         </button>
                       </td>
                     </tr>

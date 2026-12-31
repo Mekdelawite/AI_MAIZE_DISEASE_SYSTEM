@@ -4,6 +4,8 @@ import {
   ArrowRight,
   Calendar,
   CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
   CloudSun,
   Database,
   History,
@@ -16,8 +18,10 @@ import {
   Trash2,
   UserCheck,
   WifiOff,
+  X,
 } from 'lucide-react';
 import { ConfirmDialog, EmptyState, ErrorState, LoadingSkeleton } from '../components/common/FeedbackStates';
+import { OfflinePreparationStatus } from '../components/common/OfflinePreparationStatus';
 import { AppShell } from '../components/layout/AppShell';
 import { useApp } from '../context/AppContext';
 import { useAuth } from '../context/AuthContext';
@@ -29,6 +33,9 @@ import { weatherService } from '../services/weatherService';
 import maizeBanner640 from '../assets/images/farmer_dashboard_maize_banner_640.webp';
 import maizeBanner1280 from '../assets/images/farmer_dashboard_maize_banner_1280.webp';
 import maizeBannerOriginal from '../assets/images/farmer_dashboard_maize_banner.jpg';
+import maizeLeafReference from '../assets/images/maize_leaf_inspection_1791572392418.jpg';
+import maizeCasesReference from '../assets/images/extension_cases_maize.jpg';
+import { maizeDiseaseLibrary, type MaizeDiseaseLibraryEntry } from '../data/maizeDiseaseLibrary';
 import {
   CropCalendarData,
   DiagnosisHistoryItem,
@@ -40,8 +47,20 @@ import { formatConfidence, formatDateTime } from '../utils/media';
 
 export const FarmerDashboardPage: React.FC = () => {
   const { t, notify, language, isOnline } = useApp();
+  const weatherCondition = (description?: string) => {
+    if (!description) return t('dashboardScatteredClouds');
+    if (language === 'en') return description;
+    const conditions: [RegExp, string][] = [
+      [/thunder/i, 'calendarConditionThunderstorm'], [/snow|sleet/i, 'calendarConditionSnow'],
+      [/rain|drizzle/i, 'calendarConditionRain'], [/fog|mist|haze/i, 'calendarConditionFog'],
+      [/cloud/i, 'calendarConditionCloudy'], [/clear|sun/i, 'calendarConditionClear'],
+    ];
+    return t(conditions.find(([pattern]) => pattern.test(description))?.[1] || 'calendarUnavailable');
+  };
   const { user } = useAuth();
   const navigate = useNavigate();
+  const [selectedDisease, setSelectedDisease] = useState<MaizeDiseaseLibraryEntry | null>(null);
+  const diseaseCarouselRef = useRef<HTMLDivElement>(null);
 
   const [history, setHistory] = useState<DiagnosisHistoryItem[]>([]);
   const [historyCount, setHistoryCount] = useState(0);
@@ -210,6 +229,14 @@ export const FarmerDashboardPage: React.FC = () => {
     }
   };
 
+  const scrollDiseaseCarousel = (direction: -1 | 1) => {
+    const carousel = diseaseCarouselRef.current;
+    if (!carousel) return;
+    const card = carousel.querySelector<HTMLElement>('button');
+    const distance = card ? card.offsetWidth + 12 : carousel.clientWidth * 0.82;
+    carousel.scrollBy({ left: direction * distance, behavior: 'smooth' });
+  };
+
   return (
     <AppShell
       title={language === 'am' ? 'የአርሶ አደር ዳሽቦርድ' : 'Farmer Dashboard'}
@@ -217,6 +244,7 @@ export const FarmerDashboardPage: React.FC = () => {
         ? 'የምርመራ ታሪክዎን፣ የአየር ሁኔታንና የሰብል መረጃን ይመልከቱ።'
         : 'Review your diagnosis history, local weather and maize crop information.'}
     >
+      <OfflinePreparationStatus />
       <section
         className="relative mb-6 overflow-hidden rounded-[1.75rem] bg-[#14532D] text-white shadow-[0_16px_44px_rgba(20,83,45,0.18)] sm:mb-8"
       >
@@ -268,10 +296,10 @@ export const FarmerDashboardPage: React.FC = () => {
             <p className="mt-3 text-sm font-semibold text-white">
               {weather && (weather.temperature !== undefined || weather.temp !== undefined)
                 ? `${weather.temperature ?? weather.temp}°C`
-                : '9.2°C'} • {weather?.description || weather?.condition || 'Scattered clouds'}
+                : '9.2°C'} • {weatherCondition(weather?.description || weather?.condition)}
             </p>
             <p className="mt-3 border-t border-white/15 pt-3 text-xs leading-relaxed text-emerald-50">
-              ዛሬ ዝናብ የለም — መድኃኒት ለመርጨት ጥሩ ቀን ነው
+              {t('dashboardWeatherAdvice')}
             </p>
           </div>
         </div>
@@ -279,28 +307,16 @@ export const FarmerDashboardPage: React.FC = () => {
 
       <div className="mb-7 grid grid-cols-1 gap-4 md:grid-cols-3">
         <Link
-          to="/farmer/history"
+          to="/farmer/weather"
           className="farmer-card flex min-h-28 min-w-0 items-center gap-4 rounded-2xl border-slate-100 bg-white p-5 shadow-sm transition hover:-translate-y-0.5 hover:shadow-md"
         >
           <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-amber-50 text-amber-600"><Sun className="h-5 w-5" /></span>
           <div className="min-w-0">
-            <h2 className="text-sm font-bold text-slate-900">የዛሬ እርሻ ምክር</h2>
-            <p className="mt-1 text-sm font-semibold text-emerald-800">መርጨት ይቻላል</p>
+            <h2 className="text-sm font-bold text-slate-900">{t('dashboardFarmAdvice')}</h2>
+            <p className="mt-1 text-sm font-semibold text-emerald-800">{t('dashboardSprayPossible')}</p>
             <p className="mt-0.5 text-xs text-slate-500">
-              {language === 'am' ? 'ደረቅ እና የተረጋጋ አየር' : 'Dry and calm weather'}
+              {t('dashboardDryCalm')}
             </p>
-          </div>
-        </Link>
-
-        <Link
-          to="/farmer/weather"
-          className="farmer-card flex min-h-28 min-w-0 items-center gap-4 rounded-2xl border-slate-100 bg-white p-5 shadow-sm transition hover:-translate-y-0.5 hover:shadow-md"
-        >
-          <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-emerald-50 text-emerald-700"><Sprout className="h-5 w-5" /></span>
-          <div className="min-w-0">
-            <h2 className="text-sm font-bold text-slate-900">የሰብል ደረጃ</h2>
-            <p className="mt-1 text-sm font-semibold text-emerald-800">የመከር ወቅት</p>
-            <p className="mt-0.5 text-xs text-slate-500">{currentCropStage?.activities?.[0] || 'እድገት የተጠናቀቀ'}</p>
           </div>
         </Link>
 
@@ -308,11 +324,23 @@ export const FarmerDashboardPage: React.FC = () => {
           to="/farmer/calendar"
           className="farmer-card flex min-h-28 min-w-0 items-center gap-4 rounded-2xl border-slate-100 bg-white p-5 shadow-sm transition hover:-translate-y-0.5 hover:shadow-md"
         >
+          <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-emerald-50 text-emerald-700"><Sprout className="h-5 w-5" /></span>
+          <div className="min-w-0">
+            <h2 className="text-sm font-bold text-slate-900">{t('dashboardCropStage')}</h2>
+            <p className="mt-1 text-sm font-semibold text-emerald-800">{t('dashboardHarvestSeason')}</p>
+            <p className="mt-0.5 text-xs text-slate-500">{currentCropStage?.activities?.[0] || t('dashboardGrowthComplete')}</p>
+          </div>
+        </Link>
+
+        <Link
+          to="/farmer/history"
+          className="farmer-card flex min-h-28 min-w-0 items-center gap-4 rounded-2xl border-slate-100 bg-white p-5 shadow-sm transition hover:-translate-y-0.5 hover:shadow-md"
+        >
           <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-sky-50 text-sky-700"><Database className="h-5 w-5" /></span>
           <div className="min-w-0">
-            <h2 className="text-sm font-bold text-slate-900">የተቀመጡ ምርመራዎች</h2>
-            <p className="mt-1 text-sm font-semibold text-emerald-800 tabular-nums">{historyCount} ምርመራዎች</p>
-            <p className="mt-0.5 text-xs text-slate-500 tabular-nums">{offlineQueue.filter((record) => record.sync_status === 'pending').length} በመጠባበቅ ላይ (Auto-Synced)</p>
+            <h2 className="text-sm font-bold text-slate-900">{t('dashboardSavedDiagnoses')}</h2>
+            <p className="mt-1 text-sm font-semibold text-emerald-800 tabular-nums">{historyCount} {t('dashboardDiagnoses')}</p>
+            <p className="mt-0.5 text-xs text-slate-500 tabular-nums">{offlineQueue.filter((record) => record.sync_status === 'pending').length} {t('dashboardPending')}</p>
           </div>
         </Link>
 
@@ -322,6 +350,61 @@ export const FarmerDashboardPage: React.FC = () => {
         >
         </Link>
       </div>
+
+      <section className="mb-7" aria-labelledby="disease-learning-title">
+        <div className="mb-4 flex items-end justify-between gap-3">
+          <div>
+            <p className="text-xs font-semibold uppercase tracking-[0.16em] text-emerald-700">
+              {language === 'am' ? 'የበቆሎ በሽታ መማሪያ' : 'Maize disease learning'}
+            </p>
+            <h2 id="disease-learning-title" className="mt-1 text-lg font-bold text-slate-900">
+              {language === 'am' ? 'በሽታዎችን ለይቶ ይረዱ' : 'Learn to recognize diseases'}
+            </h2>
+          </div>
+          <div className="hidden items-center gap-2 md:flex">
+            <button type="button" onClick={() => scrollDiseaseCarousel(-1)} className="flex h-10 w-10 items-center justify-center rounded-full border border-slate-200 bg-white text-slate-700 shadow-sm hover:bg-emerald-50" aria-label={language === 'am' ? 'ወደ ቀዳሚ በሽታ' : 'Previous disease'}>
+              <ChevronLeft className="h-5 w-5" />
+            </button>
+            <button type="button" onClick={() => scrollDiseaseCarousel(1)} className="flex h-10 w-10 items-center justify-center rounded-full border border-slate-200 bg-white text-slate-700 shadow-sm hover:bg-emerald-50" aria-label={language === 'am' ? 'ወደ ቀጣይ በሽታ' : 'Next disease'}>
+              <ChevronRight className="h-5 w-5" />
+            </button>
+          </div>
+        </div>
+        <div ref={diseaseCarouselRef} className="-mx-4 flex snap-x snap-mandatory gap-3 overflow-x-auto px-4 pb-3 md:mx-0 md:px-0">
+          {maizeDiseaseLibrary.map((disease, index) => {
+            const image = index % 3 === 0 ? maizeLeafReference : index % 3 === 1 ? maizeCasesReference : maizeBanner1280;
+            const status = disease.aiStatus === 'ai'
+              ? (language === 'am' ? 'AI የሚገኝ' : 'AI detectable')
+              : (language === 'am' ? 'ለመማር ብቻ' : 'Learning only');
+            return (
+              <button
+                key={disease.id}
+                type="button"
+                onClick={() => setSelectedDisease(disease)}
+                className="w-[calc(100vw-2.5rem)] max-w-none shrink-0 snap-center overflow-hidden rounded-2xl border border-slate-100 bg-white text-left shadow-sm transition hover:-translate-y-0.5 hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-700 md:w-[260px] md:snap-start"
+              >
+                <div className="relative h-36 overflow-hidden bg-slate-100">
+                  <img src={image} alt="" className="h-full w-full object-cover" loading="lazy" />
+                  <span className={`absolute left-3 top-3 rounded-full px-2.5 py-1 text-[10px] font-bold ${disease.aiStatus === 'ai' ? 'bg-emerald-700 text-white' : 'bg-amber-100 text-amber-900'}`}>
+                    {status}
+                  </span>
+                </div>
+                <div className="p-4">
+                  <h3 className="text-sm font-bold text-slate-900">
+                    {disease.name[language === 'am' ? 'am' : 'en']}
+                  </h3>
+                  <p className="mt-2 line-clamp-3 text-xs leading-relaxed text-slate-600">
+                    {disease.symptoms[language === 'am' ? 'am' : 'en']}
+                  </p>
+                  <p className="mt-3 text-[10px] text-slate-400">
+                    {language === 'am' ? 'አጠቃላይ የበቆሎ የምስል ማጣቀሻ፤ የበሽታ ፎቶ ለይቶ አልተረጋገጠም' : 'General maize reference photo; not disease-specific'}
+                  </p>
+                </div>
+              </button>
+            );
+          })}
+        </div>
+      </section>
 
       {/* Main Two-Column Grid */}
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
@@ -473,17 +556,17 @@ export const FarmerDashboardPage: React.FC = () => {
             <div className="flex items-center gap-3">
               <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-50 text-emerald-700"><Calendar className="h-5 w-5" /></span>
               <div>
-                <p className="text-xs font-semibold text-slate-500">ቀጣይ ተግባር</p>
-                <p className="mt-1 text-sm font-bold text-slate-900">Dec 25 — የመከር ክትትል</p>
+                <p className="text-xs font-semibold text-slate-500">{t('dashboardNextActivity')}</p>
+                <p className="mt-1 text-sm font-bold text-slate-900">Dec 25 — {t('dashboardHarvestMonitoring')}</p>
               </div>
             </div>
-            <p className="mt-3 text-xs text-slate-500">የእርሻዎን እድገት በዕለታዊ ክትትል ያረጋግጡ።</p>
+            <p className="mt-3 text-xs text-slate-500">{t('dashboardMonitorGrowth')}</p>
           </section>
           <section className="rounded-2xl border border-slate-100 bg-white p-5 shadow-sm">
-            <h3 className="font-bold text-slate-900">እርዳታ ይፈልጋሉ?</h3>
-            <p className="mt-2 text-xs leading-relaxed text-slate-500">የባለሙያ ምክር እና የግብርና ድጋፍ ለማግኘት</p>
+            <h3 className="font-bold text-slate-900">{t('dashboardNeedHelp')}</h3>
+            <p className="mt-2 text-xs leading-relaxed text-slate-500">{t('dashboardHelpDescription')}</p>
             <Link to="/farmer/discussion" className="mt-4 flex min-h-11 w-full items-center justify-center rounded-xl bg-[#0F4C3A] px-4 text-sm font-semibold text-white">
-              ለባለሙያ ጥያቄ ይጠይቁ
+              {t('dashboardAskExpert')}
             </Link>
           </section>
           {offlineQueue.filter((record) => record.sync_status === 'pending').length > 0 && (
@@ -551,13 +634,13 @@ export const FarmerDashboardPage: React.FC = () => {
                   </span>
                 </div>
                 <p className="mt-1 text-xs text-stone-600 dark:text-stone-400">
-                  {weather.description || weather.condition || 'Live reading'}
-                  {weather.humidity !== undefined ? ` · Humidity: ${weather.humidity}%` : ''}
+                  {weatherCondition(weather.description || weather.condition)}
+                  {weather.humidity !== undefined ? ` · ${t('dashboardHumidity')}: ${weather.humidity}%` : ''}
                 </p>
               </div>
             ) : (
               <p className="mt-3 text-xs text-stone-600 dark:text-stone-400 leading-relaxed">
-                {weatherError || 'Configure your farm coordinates or search by city on the Weather page.'}
+                {weatherError ? t(isOnline ? 'calendarWeatherUnavailable' : 'calendarOffline') : t('dashboardWeatherSetup')}
               </p>
             )}
           </div>
@@ -656,6 +739,64 @@ export const FarmerDashboardPage: React.FC = () => {
           </div>
         </div>
       </div>
+      {selectedDisease && (
+        <div className="fixed inset-0 z-[80] flex items-end justify-center bg-slate-950/45 md:items-center md:p-6" role="dialog" aria-modal="true" aria-labelledby="disease-detail-title">
+          <button type="button" className="absolute inset-0 h-full w-full" onClick={() => setSelectedDisease(null)} aria-label={language === 'am' ? 'ዝርዝር ዝጋ' : 'Close disease details'} />
+          <section className="relative max-h-[88vh] w-full max-w-2xl overflow-y-auto rounded-t-3xl bg-white pb-8 md:max-h-[82vh] md:rounded-3xl">
+            <div className="sticky top-0 z-10 flex items-center justify-between border-b border-slate-100 bg-white/95 px-5 py-4 backdrop-blur">
+              <span className={`rounded-full px-2.5 py-1 text-[10px] font-bold ${selectedDisease.aiStatus === 'ai' ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-900'}`}>
+                {selectedDisease.aiStatus === 'ai'
+                  ? (language === 'am' ? 'የAI የሚገኝ ክፍል' : 'Supported AI class')
+                  : (language === 'am' ? 'ለመማር ብቻ — AI አይለይም' : 'Learning only — not detectable by AI')}
+              </span>
+              <button type="button" onClick={() => setSelectedDisease(null)} className="flex h-10 w-10 items-center justify-center rounded-full bg-slate-100 text-slate-700" aria-label={language === 'am' ? 'ዝጋ' : 'Close'}>
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+            <div className="px-5 pt-5 sm:px-7">
+              <p className="text-xs font-semibold text-emerald-700">{selectedDisease.category[language === 'am' ? 'am' : 'en']}</p>
+              <h2 id="disease-detail-title" className="mt-1 text-2xl font-bold text-slate-900">
+                {selectedDisease.name[language === 'am' ? 'am' : 'en']}
+              </h2>
+              {selectedDisease.id !== 'healthy' && (
+                <p className="mt-3 rounded-xl bg-amber-50 px-4 py-3 text-xs leading-relaxed text-amber-900">
+                  {language === 'am'
+                    ? 'ይህ የማስተዋል መረጃ ነው፤ ትክክለኛ ዲያግኖሲስ እና አካባቢያዊ ቁጥጥር ለማግኘት የግብርና ኤክስቴንሽን ባለሙያ ያነጋግሩ።'
+                    : 'This is educational guidance. For confirmation and locally approved control, contact an agricultural extension agent.'}
+                </p>
+              )}
+              <dl className="mt-5 space-y-4">
+                {[
+                  ['Symptoms', 'የሚታዩ ምልክቶች', selectedDisease.symptoms],
+                  ['How it develops / spreads', 'እንዴት እንደሚገኝ / እንደሚሰራጭ', selectedDisease.development],
+                  ['Favorable conditions', 'ሁኔታዎች', selectedDisease.favorable],
+                  ['Crop damage', 'የሰብል ጉዳት', selectedDisease.damage],
+                  ['Prevention and management', 'መከላከልና አስተዳደር', selectedDisease.management],
+                ].map(([enLabel, amLabel, value]) => (
+                  <div key={String(enLabel)} className="rounded-2xl border border-slate-100 p-4">
+                    <dt className="text-sm font-bold text-slate-900">{language === 'am' ? String(amLabel) : String(enLabel)}</dt>
+                    <dd className="mt-2 text-sm leading-relaxed text-slate-600">
+                      {typeof value === 'object' && value !== null
+                        ? value[language === 'am' ? 'am' : 'en']
+                        : String(value)}
+                    </dd>
+                  </div>
+                ))}
+              </dl>
+              <div className="mt-5">
+                <h3 className="text-sm font-bold text-slate-900">{language === 'am' ? 'የምንጭ ማጣቀሻዎች' : 'Sources'}</h3>
+                <div className="mt-2 space-y-2">
+                  {selectedDisease.sources.map((source) => (
+                    <a key={source.url} href={source.url} target="_blank" rel="noreferrer" className="block text-sm font-medium text-emerald-800 underline decoration-emerald-300 underline-offset-2">
+                      {source.label}
+                    </a>
+                  ))}
+                </div>
+              </div>
+            </div>
+          </section>
+        </div>
+      )}
       <ConfirmDialog
         open={deleteTargetId !== null}
         title="Delete Diagnosis Record"

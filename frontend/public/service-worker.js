@@ -1,8 +1,14 @@
-const SHELL_CACHE = 'maizecare-shell-v3';
-const LEGACY_SHELL_CACHES = ['maizecare-shell-v1', 'maizecare-shell-v2'];
+const SHELL_CACHE = 'maizecare-shell-v4';
+const FARMER_CACHE = 'maizecare-farmer-offline-v1';
+const LEGACY_SHELL_CACHES = [
+  'maizecare-shell-v1',
+  'maizecare-shell-v2',
+  'maizecare-shell-v3',
+];
 const MODEL_CACHE = 'maizecare-maize-model-v1';
 const VALIDITY_MODEL_CACHE = 'maizecare-maize-validity-model-v1';
-const CRITICAL_ASSETS = '__MAIZECARE_CRITICAL_ASSETS__';
+const CORE_ASSETS = '__MAIZECARE_CORE_ASSETS__';
+const FARMER_ASSETS = '__MAIZECARE_FARMER_ASSETS__';
 
 const MODEL_ASSETS = [
   'models/maize/model.json',
@@ -35,64 +41,61 @@ async function cacheShellResponse(response) {
   await cache.put(indexUrl.href, response.clone());
 }
 
+async function cacheAssets(cache, fileNames) {
+  await Promise.all(fileNames.map(async (fileName) => {
+    const url = new URL(fileName, scopeRoot).href;
+    const key = cacheKey(url);
+    if (await cache.match(key)) return;
+    const response = await fetch(url);
+    if (!response.ok) throw new Error(`Unable to cache required app asset: ${fileName}`);
+    await cache.put(key, response);
+  }));
+}
+
+async function cacheModelAssets(cacheName, fileNames) {
+  const cache = await caches.open(cacheName);
+  await cacheAssets(cache, fileNames);
+}
+
 self.addEventListener('install', (event) => {
   event.waitUntil((async () => {
     const cache = await caches.open(SHELL_CACHE);
     const entryResponse = await fetch(indexUrl.href, { cache: 'reload' }).catch(() => fetch(scopeRoot.href));
     await cacheShellResponse(entryResponse);
-
-    // Vite supplies the entry and offline-critical route dependency graph.
-    // Other route chunks and images are cached only when requested.
-    await Promise.all(CRITICAL_ASSETS.map(async (fileName) => {
-      const url = new URL(fileName, scopeRoot).href;
-      const key = cacheKey(url);
-      if (await cache.match(key)) return;
-      const response = await fetch(url);
-      if (!response.ok) throw new Error(`Unable to precache required app asset: ${fileName}`);
-      await cache.put(key, response);
-    }));
-
-    // Keep model caches across app updates; bump the cache version when model
-    // contents change so unchanged weights are not downloaded again.
-    const modelCache = await caches.open(MODEL_CACHE);
-
-    await Promise.all(MODEL_ASSETS.map(async (fileName) => {
-      const url = new URL(fileName, scopeRoot).href;
-      const key = cacheKey(url);
-      if (await modelCache.match(key)) return;
-      const response = await fetch(url);
-
-      if (!response.ok) {
-        throw new Error(`Unable to cache required maize model file: ${fileName}`);
-      }
-
-      await modelCache.put(key, response);
-    }));
-
-    const validityModelCache = await caches.open(VALIDITY_MODEL_CACHE);
-    await Promise.all(VALIDITY_MODEL_ASSETS.map(async (fileName) => {
-      const url = new URL(fileName, scopeRoot).href;
-      const key = cacheKey(url);
-      if (await validityModelCache.match(key)) return;
-      const response = await fetch(url);
-
-      if (!response.ok) {
-        throw new Error(`Unable to cache required maize validity model file: ${fileName}`);
-      }
-
-      await validityModelCache.put(key, response);
-    }));
-
+    await cacheAssets(cache, CORE_ASSETS);
     await self.skipWaiting();
   })());
 });
 
 self.addEventListener('activate', (event) => {
   event.waitUntil((async () => {
-    // Keep model and other application caches; remove only the known obsolete
-    // shell after the complete v2 shell has installed successfully.
+    // User diagnoses and profiles live in IndexedDB/local storage, not these
+    // shared build-asset caches. Model caches are deliberately retained.
     await Promise.all(LEGACY_SHELL_CACHES.map((cacheName) => caches.delete(cacheName)));
     await self.clients.claim();
+  })());
+});
+
+self.addEventListener('message', (event) => {
+  if (event.data?.type !== 'PREPARE_FARMER_OFFLINE') return;
+  const sourceUrl = event.source && 'url' in event.source ? event.source.url : '';
+  if (!sourceUrl || new URL(sourceUrl).origin !== self.location.origin) return;
+
+  const replyPort = event.ports?.[0];
+  event.waitUntil((async () => {
+    try {
+      await cacheAssets(await caches.open(FARMER_CACHE), FARMER_ASSETS);
+      await Promise.all([
+        cacheModelAssets(MODEL_CACHE, MODEL_ASSETS),
+        cacheModelAssets(VALIDITY_MODEL_CACHE, VALIDITY_MODEL_ASSETS),
+      ]);
+      replyPort?.postMessage({ type: 'FARMER_OFFLINE_READY' });
+    } catch (error) {
+      replyPort?.postMessage({
+        type: 'FARMER_OFFLINE_FAILED',
+        message: error instanceof Error ? error.message : 'Offline resources could not be cached.',
+      });
+    }
   })());
 });
 
@@ -152,10 +155,14 @@ self.addEventListener('notificationclick', (event) => {
 
 self.addEventListener('fetch', (event) => {
   const request = event.request;
-  if (request.method !== 'GET') return;
+  if (request.method !== 'GET' || request.headers.has('authorization')) return;
 
   const url = new URL(request.url);
-  if (url.origin !== self.location.origin || url.pathname.includes('/api/')) return;
+  if (
+    url.origin !== self.location.origin ||
+    url.pathname === '/api' ||
+    url.pathname.startsWith('/api/')
+  ) return;
 
   const modelCacheName = url.pathname.includes('/models/maize-validity-graph/')
     ? VALIDITY_MODEL_CACHE
@@ -169,57 +176,41 @@ self.addEventListener('fetch', (event) => {
       const key = cacheKey(request.url);
       const cached = await cache.match(key);
       if (cached) return cached;
-      const response = await fetch(request);
-      if (response.ok) await cache.put(key, response.clone());
-      return response;
+      return fetch(request);
     })());
     return;
   }
 
   if (request.mode === 'navigate') {
-  event.respondWith((async () => {
-    try {
-      const response = await fetch(request);
-
-      if (response.ok) {
-        await cacheShellResponse(response.clone());
-        return response;
+    event.respondWith((async () => {
+      try {
+        const response = await fetch(request);
+        if (response.status !== 404) return response;
+      } catch {
+        // SPA routes use the same cached login shell while offline.
       }
 
-      // Vercel may return 404 for a React route.
-      if (response.status === 404) {
-        const cache = await caches.open(SHELL_CACHE);
-        return (
-          (await cache.match(scopeRoot.href)) ||
-          (await cache.match(indexUrl.href)) ||
-          response
-        );
-      }
-
-      return response;
-    } catch {
-      // Use the cached app shell when offline.
       const cache = await caches.open(SHELL_CACHE);
       return (
         (await cache.match(scopeRoot.href)) ||
         (await cache.match(indexUrl.href)) ||
         Response.error()
       );
-    }
-  })());
-  return;
-}
+    })());
+    return;
+  }
 
-  const isAppAsset = ['script', 'style', 'image', 'font', 'worker'].includes(request.destination) || url.pathname.includes('/assets/');
-  if (!isAppAsset) return;
-
+  if (!['script', 'style', 'worker', 'image'].includes(request.destination)) return;
   event.respondWith((async () => {
-    const cache = await caches.open(SHELL_CACHE);
-    const key = cacheKey(request.url);
-    const cached = await cache.match(key);
-    if (cached) return cached;
-    const response = await fetch(request);
-    if (response.ok) await cache.put(key, response.clone());
-    return response;
+    const urlKey = cacheKey(request.url);
+    const coreCache = await caches.open(SHELL_CACHE);
+    const coreResponse = await coreCache.match(urlKey);
+    if (coreResponse) return coreResponse;
+
+    const farmerCache = await caches.open(FARMER_CACHE);
+    const farmerResponse = await farmerCache.match(urlKey);
+    if (farmerResponse) return farmerResponse;
+
+    return fetch(request);
   })());
 });

@@ -18,8 +18,10 @@ from backend.app.models.extension_agent_assignment_history import (
 )
 from backend.app.models.farmer_profile import FarmerProfile
 from backend.app.models.user import User
+from backend.app.models.sms_record import SMSRecord
 from backend.app.services.email_service import EmailService
 from backend.app.services.sms_service import SMSService
+import backend.app.services.sms_service as sms_service_module
 
 
 def _create_user(role, phone, *, active=True):
@@ -93,6 +95,7 @@ def test_admin_activation_transfer_and_woreda_scoping(
     db.session.commit()
 
     sent_messages = []
+    monkeypatch.setitem(app.config, "ACTIVATION_FRONTEND_URL", "https://maizecare.example")
 
     def fake_send_sms(phone, message, **kwargs):
         sent_messages.append((phone, message, kwargs))
@@ -149,6 +152,10 @@ def test_admin_activation_transfer_and_woreda_scoping(
     assert sent_messages[0][2]["region"] == region_a.name_en
     assert sent_messages[0][2]["woreda"] == woreda_a.name_en
     assert sent_messages[0][2]["kebele"] == kebele_a.name_en
+    assert sent_messages[0][2]["redact_message"] is True
+    assert "https://maizecare.example/activate-extension-agent" in sent_messages[0][1]
+    assert "Expires in" in sent_messages[0][1]
+    assert re.search(r"activation code:\s*\d{6}", sent_messages[0][1])
     activation = db.session.get(ExtensionAgentActivation, agent_id)
     assert activation.notification_status == "submitted"
     assert activation.notification_channel == "sms"
@@ -170,7 +177,7 @@ def test_admin_activation_transfer_and_woreda_scoping(
     )
     assert resend.status_code == 429
 
-    code = re.search(r"code is (\d{6})", sent_messages[0][1]).group(1)
+    code = re.search(r"code:\s*(\d{6})", sent_messages[0][1]).group(1)
     wrong_contact_method = client.post(
         "/api/auth/extension-agent/activation/verify",
         json={"contact": agent.email, "code": code},
@@ -391,7 +398,7 @@ def test_expired_agent_activation_code_is_rejected(
     )
     assert created.status_code == 201
     user_id = created.get_json()["data"]["agent_id"]
-    code = re.search(r"code is (\d{6})", sent_messages[0]).group(1)
+    code = re.search(r"code:\s*(\d{6})", sent_messages[0]).group(1)
 
     activation = db.session.get(ExtensionAgentActivation, user_id)
     activation.otp_expires_at = datetime.now(timezone.utc) - timedelta(seconds=1)
@@ -516,3 +523,101 @@ def test_admin_extension_agent_email_invitation_mock_delivery(
     assert activation.notification_status == "submitted"
     assert activation.notification_channel == "email"
     assert activation.notification_provider == "smtp"
+
+
+def test_extension_agent_sms_is_redacted_in_sms_record(app, database, monkeypatch):
+    user = _create_user("extension_agent", "0900000501", active=False)
+    db.session.commit()
+
+    monkeypatch.setitem(app.config, "AFRICASTALKING_USERNAME", "test-user")
+    monkeypatch.setitem(app.config, "AFRICASTALKING_API_KEY", "test-key")
+    monkeypatch.setitem(app.config, "AFRICASTALKING_ENVIRONMENT", "sandbox")
+
+    class ProviderResponse:
+        status = 201
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, exc_type, exc, traceback):
+            return False
+
+        def read(self):
+            return (
+                b"<SMSMessageData><Message>Sent</Message><Recipients>"
+                b"<Recipient><number>+25190000501</number><cost>0</cost>"
+                b"<status>Success</status><statusCode>101</statusCode>"
+                b"<messageId>test-message-id</messageId></Recipient>"
+                b"</Recipients></SMSMessageData>"
+            )
+
+    monkeypatch.setattr(sms_service_module, "urlopen", lambda *args, **kwargs: ProviderResponse())
+
+    result = SMSService.send_sms(
+        user.phone_number,
+        "MaizeCare activation code: 123456. Expires in 5 minutes.",
+        recipient_type="extension_agent",
+        notification_type="extension_agent_activation",
+        user_id=user.id,
+        redact_message=True,
+    )
+
+    record = db.session.get(SMSRecord, result["sms_record_id"])
+    assert result["success"] is True
+    assert result["http_status"] == 201
+    assert result["provider_status_code"] == "101"
+    assert result["status"] == "submitted"
+    assert record.status == "submitted"
+    assert record.message == "Sensitive verification message redacted"
+    assert "123456" not in record.message
+
+
+def test_extension_agent_sms_provider_failure_keeps_account_pending(
+    client,
+    database,
+    monkeypatch,
+):
+    admin = _create_user("admin", "0900000601")
+    _create_location(
+        "region-failure",
+        "Amhara",
+        "zone-failure",
+        "Bahir Dar",
+        "woreda-failure",
+        "Bahir Dar Zuria",
+    )
+    db.session.commit()
+
+    monkeypatch.setattr(
+        SMSService,
+        "send_sms",
+        staticmethod(
+            lambda *args, **kwargs: {
+                "success": False,
+                "status": "failed",
+                "http_status": 403,
+                "error": "provider rejected",
+            }
+        ),
+    )
+
+    payload = _agent_payload()
+    payload.update({
+        "phone_number": "0910112266",
+        "email": "sms-failure@example.org",
+        "employee_id": "EA-SMS-FAILURE",
+        "region_id": "region-failure",
+        "zone_id": "zone-failure",
+        "woreda_id": "woreda-failure",
+        "kebele_id": "kebele-woreda-failure",
+    })
+
+    response = client.post(
+        "/api/admin/extension-agents",
+        headers={"Authorization": f"Bearer {_token(admin)}"},
+        json=payload,
+    )
+
+    assert response.status_code == 503
+    agent = ExtensionAgent.query.filter_by(employee_id="EA-SMS-FAILURE").one()
+    assert agent.account_status == "pending_activation"
