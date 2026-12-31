@@ -12,7 +12,6 @@ import {
 import { getDefaultHomeForRole, ProtectedRoute } from './components/layout/ProtectedRoute';
 import { AppProvider } from './context/AppContext';
 import { AuthProvider, useAuth } from './context/AuthContext';
-import { getStoredToken } from './services/api';
 import { syncPendingDiagnoses } from './services/offlineDiagnosisSyncService';
 import { useApp } from './context/AppContext';
 
@@ -63,8 +62,7 @@ function OfflineSyncRunner() {
       !navigator.onLine ||
       !isOnline ||
       !isAuthenticated ||
-      userId === undefined ||
-      !getStoredToken()
+      userId === undefined
     ) {
       return;
     }

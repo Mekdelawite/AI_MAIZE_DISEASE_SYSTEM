@@ -83,6 +83,7 @@ export const AppShell: React.FC<{
     syncing: 'syncInProgressStatus',
     succeeded: 'syncCompleted',
     failed: 'syncFailedWillRetry',
+    'auth-required': 'syncLoginRequired',
   }[offlineSyncStatus]);
   const connectionTone = isOnline
     ? 'text-emerald-700 dark:text-emerald-300'
@@ -426,14 +427,7 @@ export const AppShell: React.FC<{
                 }
               >
                 <Icon className="w-4 h-4 shrink-0" />
-                <span className="truncate">{effectiveRole === 'farmer' ? ({
-                  navDashboard: 'ዳሽቦርድ',
-                  navDiagnose: 'መርምር',
-                  navHistory: 'ታሪክ',
-                  navWeather: 'የአየር ሁኔታ',
-                  navCalendar: 'የጊዜ ሰሌዳ',
-                  navDiscussion: 'ውይይት',
-                } as Record<string,string>)[item.labelKey] || t(item.labelKey) : t(item.labelKey)}</span>
+                <span className="truncate">{t(item.labelKey)}</span>
               </NavLink>
             );
           })}

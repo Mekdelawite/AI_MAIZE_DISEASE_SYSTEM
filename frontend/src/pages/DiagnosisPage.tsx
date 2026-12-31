@@ -104,7 +104,7 @@ export default function DiagnosisPage() {
   const [offlineRecords, setOfflineRecords] = useState<OfflineDiagnosisRecord[]>([]);
   const [queueError, setQueueError] = useState<string | null>(null);
   const [syncStatus, setSyncStatus] = useState<
-    'idle' | 'restored' | 'syncing' | 'succeeded' | 'failed'
+    'idle' | 'restored' | 'syncing' | 'succeeded' | 'failed' | 'auth-required'
   >('idle');
   const [diagnosisStatus, setDiagnosisStatus] = useState<
     'idle' | 'validating' | 'checking' | 'online' | 'offline' | 'completed' | 'pending'
@@ -165,7 +165,8 @@ export default function DiagnosisPage() {
         status === 'restored' ||
         status === 'syncing' ||
         status === 'succeeded' ||
-        status === 'failed'
+        status === 'failed' ||
+        status === 'auth-required'
       ) {
         setSyncStatus(status);
       }
@@ -536,6 +537,7 @@ export default function DiagnosisPage() {
                 syncing: 'internetRestoredSyncing',
                 succeeded: 'syncCompleted',
                 failed: 'syncFailedWillRetry',
+                'auth-required': 'syncLoginRequired',
               }[syncStatus])}
             </span>
           )}

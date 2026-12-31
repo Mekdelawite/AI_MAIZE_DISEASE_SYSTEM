@@ -13,7 +13,12 @@ export interface ToastMessage {
 }
 
 export type ConnectionStatus = 'checking' | 'online' | 'offline' | 'unavailable';
-export type OfflineSyncStatus = 'idle' | 'syncing' | 'succeeded' | 'failed';
+export type OfflineSyncStatus =
+  | 'idle'
+  | 'syncing'
+  | 'succeeded'
+  | 'failed'
+  | 'auth-required';
 
 interface AppContextValue {
   theme: ThemeMode;
@@ -172,37 +177,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     };
   }, [apiBaseUrl]);
 
-  useEffect(() => {
-    let clearTimer: number | undefined;
-    const handleSyncStatus = (event: Event) => {
-      const status = (event as CustomEvent<{ status?: string }>).detail?.status;
-      if (status !== 'syncing' && status !== 'succeeded' && status !== 'failed') {
-        return;
-      }
-
-      if (clearTimer !== undefined) window.clearTimeout(clearTimer);
-      setOfflineSyncStatus(status);
-      if (status !== 'syncing') {
-        clearTimer = window.setTimeout(
-          () => setOfflineSyncStatus('idle'),
-          15_000,
-        );
-      }
-    };
-
-    window.addEventListener(
-      'maizecare:offline-diagnosis-sync-status',
-      handleSyncStatus,
-    );
-    return () => {
-      window.removeEventListener(
-        'maizecare:offline-diagnosis-sync-status',
-        handleSyncStatus,
-      );
-      if (clearTimer !== undefined) window.clearTimeout(clearTimer);
-    };
-  }, []);
-
   const setTheme = useCallback((next: ThemeMode) => {
     setThemeState(next);
   }, []);
@@ -236,6 +210,49 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     },
     [dismissToast]
   );
+
+  useEffect(() => {
+    let clearTimer: number | undefined;
+    const handleSyncStatus = (event: Event) => {
+      const status = (event as CustomEvent<{ status?: string }>).detail?.status;
+      if (
+        status !== 'syncing' &&
+        status !== 'succeeded' &&
+        status !== 'failed' &&
+        status !== 'auth-required'
+      ) {
+        return;
+      }
+
+      if (clearTimer !== undefined) window.clearTimeout(clearTimer);
+      setOfflineSyncStatus(status);
+      if (status === 'auth-required') {
+        notify(
+          translations[language]?.syncLoginRequired ??
+            translations.en.syncLoginRequired,
+          'warning',
+        );
+      }
+      if (status !== 'syncing') {
+        clearTimer = window.setTimeout(
+          () => setOfflineSyncStatus('idle'),
+          15_000,
+        );
+      }
+    };
+
+    window.addEventListener(
+      'maizecare:offline-diagnosis-sync-status',
+      handleSyncStatus,
+    );
+    return () => {
+      window.removeEventListener(
+        'maizecare:offline-diagnosis-sync-status',
+        handleSyncStatus,
+      );
+      if (clearTimer !== undefined) window.clearTimeout(clearTimer);
+    };
+  }, [language, notify]);
 
   const updateApiBaseUrl = useCallback((url: string | null) => {
     setApiBaseUrlOverride(url);

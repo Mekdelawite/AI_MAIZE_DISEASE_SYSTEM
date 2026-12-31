@@ -1,5 +1,5 @@
 
-import { apiRequest } from './api';
+import { ApiError, apiRequest, getStoredToken } from './api';
 import { diagnosisService } from './diagnosisService';
 import { offlineDiagnosisStore } from './offlineDiagnosisStore';
 import {
@@ -36,7 +36,9 @@ const MAX_SYNC_REQUEST_TOTAL_IMAGE_BYTES = 4.5 * 1024 * 1024;
 const MAX_BATCH_SIZE = 10;
 const activeSyncs = new Map<string, Promise<OfflineSyncSummary>>();
 
-function publishSyncStatus(status: 'syncing' | 'succeeded' | 'failed'): void {
+function publishSyncStatus(
+  status: 'syncing' | 'succeeded' | 'failed' | 'auth-required',
+): void {
   window.dispatchEvent(
     new CustomEvent('maizecare:offline-diagnosis-sync-status', {
       detail: { status },
@@ -73,6 +75,12 @@ async function performPendingDiagnosisSync(
     };
   }
 
+  const sessionToken = getStoredToken();
+  if (!sessionToken) {
+    publishSyncStatus('auth-required');
+    return { synced: 0, remaining: allPendingRecords.length };
+  }
+
   const pendingRecords = await offlineDiagnosisStore.getReadyToSync(userId);
   if (pendingRecords.length === 0) {
     return { synced: 0, remaining: allPendingRecords.length };
@@ -85,6 +93,7 @@ async function performPendingDiagnosisSync(
 
   publishSyncStatus('syncing');
   let synced = 0;
+  let authenticationRequired = false;
   const recordsByMetadata = new Map<string, typeof pendingRecords>();
   pendingRecords.forEach((record) => {
     const recordLanguage = record.language ?? language;
@@ -152,6 +161,11 @@ async function performPendingDiagnosisSync(
       let stopAfterBatch = false;
       for (const requestItems of requestBatches) {
         if (!navigator.onLine) break;
+        if (getStoredToken() !== sessionToken) {
+          authenticationRequired = true;
+          stopAfterBatch = true;
+          break;
+        }
 
         const formData = new FormData();
         requestItems.forEach(({ record, image }) => {
@@ -193,6 +207,12 @@ async function performPendingDiagnosisSync(
             }
           }
         } catch (error) {
+          if (error instanceof ApiError && error.status === 401) {
+            authenticationRequired = true;
+            stopAfterBatch = true;
+            break;
+          }
+
           const message = error instanceof Error ? error.message : String(error);
           for (const { record } of requestItems) {
             await offlineDiagnosisStore.recordSyncFailure(
@@ -214,13 +234,20 @@ async function performPendingDiagnosisSync(
       if (!navigator.onLine) break;
     }
 
+    if (authenticationRequired) break;
     if (!navigator.onLine) {
       break;
     }
   }
 
   const remaining = (await offlineDiagnosisStore.getPending(userId)).length;
-  publishSyncStatus(remaining === 0 ? 'succeeded' : 'failed');
+  publishSyncStatus(
+    authenticationRequired
+      ? 'auth-required'
+      : remaining === 0
+        ? 'succeeded'
+        : 'failed',
+  );
 
   return {
     synced,
