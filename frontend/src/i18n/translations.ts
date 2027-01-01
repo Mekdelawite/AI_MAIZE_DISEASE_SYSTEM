@@ -154,6 +154,7 @@ export const translations: Record<SupportedLanguage, Record<string, string>> = {
     navAdminRegionalAlerts: 'Send Regional Alert',
     navAdminOutbreakSms: 'Send Outbreak SMS',
     navAdminReports: 'Reports',
+    navExtOutbreaks: 'Outbreak Alerts',
 
     // Landing Page
     heroKicker: 'Ethiopian Smallholder Maize Advisory System',
@@ -621,6 +622,7 @@ export const translations: Record<SupportedLanguage, Record<string, string>> = {
     notificationsUnread: 'Unread',
     notificationsRead: 'Read',
     notificationCategoryOutbreak: 'Disease outbreak alert',
+    notificationCategoryPossibleOutbreak: 'Possible disease outbreak',
     notificationCategoryRegional: 'Regional alert',
     notificationCategoryWeather: 'Weather alert',
     notificationCategorySoilWater: 'Soil-water alert',
@@ -912,6 +914,7 @@ export const translations: Record<SupportedLanguage, Record<string, string>> = {
     navAdminRegionalAlerts: 'የክልል ማስጠንቀቂያ ላክ',
     navAdminOutbreakSms: 'የወረርሽኝ SMS ላክ',
     navAdminReports: 'ሪፖርቶች',
+    navExtOutbreaks: 'የወረርሽኝ ማስጠንቀቂያዎች',
 
     // Landing Page
     heroKicker: 'ለኢትዮጵያ የበቆሎ አምራች አርሶ አደሮች የተዘጋጀ',
@@ -1373,6 +1376,7 @@ export const translations: Record<SupportedLanguage, Record<string, string>> = {
     notificationsUnread: 'ያልተነበበ',
     notificationsRead: 'ተነብቧል',
     notificationCategoryOutbreak: 'የበሽታ ወረርሽኝ ማስጠንቀቂያ',
+    notificationCategoryPossibleOutbreak: 'ሊኖር የሚችል የበሽታ ወረርሽኝ',
     notificationCategoryRegional: 'የክልል ማስጠንቀቂያ',
     notificationCategoryWeather: 'የአየር ሁኔታ ማስጠንቀቂያ',
     notificationCategorySoilWater: 'የአፈር ውሃ ማስጠንቀቂያ',

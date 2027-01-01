@@ -499,6 +499,66 @@ def get_outbreak_alerts():
 
 
 # =========================================================
+# Update Outbreak Alert Status (Admin only)
+# =========================================================
+
+ALLOWED_STATUSES = {"pending", "processing", "sent", "partially_sent", "failed", "resolved", "monitoring"}
+
+
+@outbreak_alert_bp.route("/<int:alert_id>/status", methods=["PATCH"])
+@jwt_required()
+def update_outbreak_alert_status(alert_id):
+    """
+    Update the status of an outbreak alert.
+
+    Admin only. Accepted status values:
+        pending, processing, sent, partially_sent, failed, resolved, monitoring
+    """
+
+    user = get_authenticated_user()
+
+    if user is None:
+        return error_response(
+            "Authenticated user not found or inactive.",
+            401,
+        )
+
+    if not admin_required():
+        return error_response(
+            "Admin access required.",
+            403,
+        )
+
+    alert = db.session.get(OutbreakAlert, alert_id)
+    if alert is None:
+        return error_response(
+            "Outbreak alert not found.",
+            404,
+        )
+
+    data = request.get_json(silent=True) or {}
+    new_status = str(data.get("status", "")).strip().lower()
+
+    if not new_status:
+        return error_response("status is required.")
+
+    if new_status not in ALLOWED_STATUSES:
+        return error_response(
+            f"status must be one of: {', '.join(sorted(ALLOWED_STATUSES))}."
+        )
+
+    alert.status = new_status
+    db.session.commit()
+
+    service = OutbreakAlertService()
+
+    return success_response(
+        data=service.serialize_alert(alert),
+        message=f"Outbreak alert status updated to '{new_status}'.",
+    )
+
+
+# =========================================================
 # Single Outbreak Alert
 # =========================================================
 

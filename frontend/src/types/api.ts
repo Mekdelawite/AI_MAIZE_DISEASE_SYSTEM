@@ -375,15 +375,30 @@ export interface OutbreakAlert {
   region: string;
   woreda?: string;
   kebele?: string;
-  risk_level?: 'low' | 'medium' | 'high' | 'critical' | string;
+  kebele_id?: string | null;
+  episode_active?: boolean;
+  risk_level?: 'low' | 'medium' | 'moderate' | 'high' | 'critical' | 'possible' | string;
   risk_score?: number;
   case_count?: number;
   status?: string;
-  trigger_type?: 'manual' | 'automatic' | string;
+  trigger_type?: 'manual' | 'automatic' | 'kebele_possible' | string;
   message?: string;
   description?: string;
   analysis_period_days?: number;
+  registered_farmers?: number;
+  affected_farmers?: number;
+  total_diagnoses?: number;
+  recent_diagnoses?: number;
+  total_kebeles?: number;
+  affected_kebeles?: number;
+  total_recipients?: number;
+  sms_sent?: number;
+  sms_failed?: number;
+  sms_pending?: number;
+  created_by?: number | null;
   created_at?: string;
+  sent_at?: string | null;
+  updated_at?: string;
 }
 
 export interface QueuedSyncItem {

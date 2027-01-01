@@ -144,6 +144,13 @@ class Config:
         "pool_recycle": 300,
     }
 
+    KEBELE_POSSIBLE_OUTBREAK_MIN_FARMERS = int(
+        os.getenv("KEBELE_POSSIBLE_OUTBREAK_MIN_FARMERS", "3")
+    )
+    KEBELE_POSSIBLE_OUTBREAK_WINDOW_DAYS = int(
+        os.getenv("KEBELE_POSSIBLE_OUTBREAK_WINDOW_DAYS", "7")
+    )
+
     # -----------------------------------------------------
     # Language
     # -----------------------------------------------------

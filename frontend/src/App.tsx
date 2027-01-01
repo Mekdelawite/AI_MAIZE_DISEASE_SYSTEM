@@ -40,6 +40,7 @@ const LoginPage = lazy(() => import('./pages/LoginPage').then((page) => ({ defau
 const NotFoundPage = lazy(() => import('./pages/NotFoundPage').then((page) => ({ default: page.NotFoundPage })));
 const OutbreakManagementPage = lazy(() => import('./pages/OutbreakManagementPage').then((page) => ({ default: page.OutbreakManagementPage })));
 const OutbreakSmsPage = lazy(() => import('./pages/OutbreakSmsPage').then((page) => ({ default: page.OutbreakSmsPage })));
+const ExtensionOutbreakPage = lazy(() => import('./pages/ExtensionOutbreakPage').then((page) => ({ default: page.ExtensionOutbreakPage })));
 const PasswordRecoveryPage = lazy(() => import('./pages/PasswordRecoveryPage').then((page) => ({ default: page.PasswordRecoveryPage })));
 const ProfilePage = lazy(() => import('./pages/ProfilePage').then((page) => ({ default: page.ProfilePage })));
 const RegisterPage = lazy(() => import('./pages/RegisterPage').then((page) => ({ default: page.RegisterPage })));
@@ -436,13 +437,21 @@ export default function App() {
             <Route path="/admin/kebele-requests" element={<ProtectedRoute allowedRoles={['admin']}><KebeleRequestsPage /></ProtectedRoute>} />
             <Route
               path="/admin/outbreaks/sms"
-              element={<ProtectedRoute allowedRoles={['extension_agent', 'admin']}><OutbreakSmsPage /></ProtectedRoute>}
+              element={<ProtectedRoute allowedRoles={['admin']}><OutbreakSmsPage /></ProtectedRoute>}
             />
             <Route
               path="/admin/outbreaks"
               element={
-                <ProtectedRoute allowedRoles={['extension_agent', 'admin']}>
+                <ProtectedRoute allowedRoles={['admin']}>
                   <OutbreakManagementPage />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/extension/outbreaks"
+              element={
+                <ProtectedRoute allowedRoles={['extension_agent']}>
+                  <ExtensionOutbreakPage />
                 </ProtectedRoute>
               }
             />

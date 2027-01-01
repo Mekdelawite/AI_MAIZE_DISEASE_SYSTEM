@@ -252,6 +252,59 @@ class OutbreakDetectionService:
             ),
         }
 
+    @staticmethod
+    def count_kebele_disease_cases(
+        disease_class: str,
+        kebele_id: str,
+        days: int = 7,
+    ) -> dict[str, int]:
+        """Count distinct active farmers with a disease in one stable kebele."""
+        if days <= 0:
+            raise ValueError("days must be greater than zero")
+
+        normalized_disease = disease_class.strip().casefold()
+        now = datetime.now(timezone.utc)
+        start_time = now - timedelta(days=days)
+
+        total_diagnoses, unique_farmers = (
+            db.session.query(
+                func.count(DiagnosisRecord.id),
+                func.count(func.distinct(DiagnosisRecord.user_id)),
+            )
+            .select_from(DiagnosisRecord)
+            .join(User, DiagnosisRecord.user_id == User.id)
+            .join(FarmerProfile, FarmerProfile.user_id == User.id)
+            .filter(
+                func.lower(func.trim(DiagnosisRecord.disease_class))
+                == normalized_disease,
+                func.lower(func.trim(DiagnosisRecord.disease_class))
+                != "healthy",
+                DiagnosisRecord.created_at >= start_time,
+                DiagnosisRecord.created_at <= now,
+                User.role == "farmer",
+                User.is_active.is_(True),
+                FarmerProfile.kebele_id == kebele_id,
+            )
+            .one()
+        )
+        registered_farmers = (
+            db.session.query(func.count(User.id))
+            .join(FarmerProfile, FarmerProfile.user_id == User.id)
+            .filter(
+                User.role == "farmer",
+                User.is_active.is_(True),
+                FarmerProfile.kebele_id == kebele_id,
+            )
+            .scalar()
+            or 0
+        )
+
+        return {
+            "total_diagnoses": int(total_diagnoses or 0),
+            "distinct_farmers": int(unique_farmers or 0),
+            "registered_farmers": int(registered_farmers),
+        }
+
     # =====================================================
     # RECENT DISEASE CASES
     # =====================================================

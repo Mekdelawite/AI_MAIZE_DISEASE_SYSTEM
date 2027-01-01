@@ -1,5 +1,5 @@
 
-"""Persistent notifications delivered to farmer accounts."""
+"""Persistent notifications delivered to authenticated user accounts."""
 
 from datetime import datetime, timezone
 

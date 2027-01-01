@@ -39,6 +39,7 @@ Architecture:
 
 from __future__ import annotations
 
+import logging
 from typing import Any
 
 from backend.app.extensions import db
@@ -48,6 +49,8 @@ from backend.app.services.outbreak_alert_service import (
     OutbreakAlertError,
     OutbreakAlertService,
 )
+
+logger = logging.getLogger(__name__)
 
 
 class OutbreakJobError(Exception):
@@ -169,15 +172,35 @@ class OutbreakJobService:
                 ),
             }
 
+        try:
+            possible_outbreak = (
+                self._outbreak_alert_service
+                .process_kebele_possible_alert(
+                    disease_class=disease_class,
+                    kebele_id=farmer_profile.kebele_id,
+                )
+            )
+        except Exception as error:
+            db.session.rollback()
+            logger.exception(
+                "Possible kebele outbreak evaluation failed (diagnosis_id=%s).",
+                diagnosis.id,
+            )
+            possible_outbreak = {
+                "success": False,
+                "evaluated": True,
+                "alert_created": False,
+                "error": str(error),
+            }
+
         if not farmer_profile.region:
             return {
                 "success": True,
                 "evaluated": False,
                 "alert_created": False,
                 "diagnosis_id": diagnosis.id,
-                "reason": (
-                    "Farmer region is not configured."
-                ),
+                "reason": "Farmer region is not configured.",
+                "possible_outbreak": possible_outbreak,
             }
 
         # -------------------------------------------------
@@ -204,6 +227,7 @@ class OutbreakJobService:
                 "alert_created": False,
                 "diagnosis_id": diagnosis.id,
                 "error": str(error),
+                "possible_outbreak": possible_outbreak,
             }
 
         except Exception as error:
@@ -218,13 +242,16 @@ class OutbreakJobService:
                     "Outbreak background job failed: "
                     f"{error}"
                 ),
+                "possible_outbreak": possible_outbreak,
             }
 
         return {
-            "success": True,
+            **result,
+            "success": bool(result.get("success", True))
+            and bool(possible_outbreak.get("success", True)),
             "evaluated": True,
             "diagnosis_id": diagnosis.id,
-            **result,
+            "possible_outbreak": possible_outbreak,
         }
 
     @property

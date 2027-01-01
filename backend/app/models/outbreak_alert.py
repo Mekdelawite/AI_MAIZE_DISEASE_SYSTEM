@@ -22,6 +22,7 @@ Example:
 Trigger types:
     - automatic
     - manual
+    - kebele_possible (in-app extension-agent alert episode)
 
 Status:
     - pending
@@ -52,6 +53,22 @@ class OutbreakAlert(db.Model):
     """
 
     __tablename__ = "outbreak_alerts"
+    __table_args__ = (
+        db.Index(
+            "uq_outbreak_alert_active_kebele_episode",
+            "disease_class",
+            "kebele_id",
+            unique=True,
+            postgresql_where=db.text(
+                "trigger_type = 'kebele_possible' "
+                "AND episode_active IS TRUE AND kebele_id IS NOT NULL"
+            ),
+            sqlite_where=db.text(
+                "trigger_type = 'kebele_possible' "
+                "AND episode_active IS TRUE AND kebele_id IS NOT NULL"
+            ),
+        ),
+    )
 
     # =====================================================
     # PRIMARY KEY
@@ -103,6 +120,23 @@ class OutbreakAlert(db.Model):
         db.String(50),
         nullable=True,
         index=True,
+    )
+
+    kebele_id = db.Column(
+        db.String(32),
+        db.ForeignKey(
+            "geography_kebeles.id",
+            ondelete="RESTRICT",
+        ),
+        nullable=True,
+        index=True,
+    )
+
+    episode_active = db.Column(
+        db.Boolean,
+        nullable=False,
+        default=False,
+        server_default=db.false(),
     )
 
     # =====================================================
