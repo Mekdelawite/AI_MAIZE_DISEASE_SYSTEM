@@ -640,6 +640,197 @@ def _validate_extension_targeting(data):
 
 
 # =========================================================
+# Community Post Notifications
+# =========================================================
+
+def _notify_community_post(post: DiscussionPost) -> None:
+    """
+    After a discussion post is committed, create in-app notifications for all
+    area-matched recipients — excluding the post author.
+
+    Rules
+    -----
+    - Extension Agent post  →  notify all Farmers in the same kebele_id.
+    - Farmer post           →  notify all active Extension Agents in the same kebele_id.
+    - Falls back to woreda/region matching when kebele_id is unavailable.
+    - Each (recipient_id, post_id) pair is deduped via ``dedupe_key``.
+    - Failures are silent (logged only) so post creation always succeeds.
+    """
+    try:
+        author = db.session.get(User, post.author_id)
+        if author is None:
+            return
+
+        # ── Resolve the kebele / area of the author ──────────────────────
+        kebele_id:  str  | None = None
+        woreda:     str  | None = None
+        region_str: str  | None = None
+
+        if author.role == "extension_agent":
+            agent = db.session.get(ExtensionAgent, author.id)
+            if agent is None:
+                return
+            kebele_id  = agent.kebele_id
+            woreda     = agent.woreda
+            region_str = agent.region
+        elif author.role == "farmer":
+            profile = db.session.get(FarmerProfile, author.id)
+            if profile is None:
+                return
+            kebele_id  = profile.kebele_id
+            woreda     = profile.woreda
+            region_str = profile.region
+        else:
+            return  # admin posts do not trigger notifications
+
+        if not region_str:
+            return
+
+        # ── Build author label (privacy-masked for farmers) ──────────────
+        if author.role == "farmer":
+            farmer_id = author.id
+            author_label = f"FMR-{str(farmer_id).zfill(4)}"
+        else:
+            author_label = author.full_name or "Extension Agent"
+
+        # ── Select recipients ─────────────────────────────────────────────
+        recipients: list[User] = []
+
+        if author.role == "extension_agent":
+            # Farmers in the same kebele
+            farmer_q = (
+                db.session.query(User)
+                .join(FarmerProfile, FarmerProfile.user_id == User.id)
+                .filter(User.role == "farmer", User.is_active.is_(True))
+                .filter(User.id != author.id)
+            )
+            if kebele_id:
+                farmer_q = farmer_q.filter(FarmerProfile.kebele_id == kebele_id)
+            elif woreda:
+                farmer_q = farmer_q.filter(
+                    FarmerProfile.region == region_str,
+                    FarmerProfile.woreda == woreda,
+                )
+            else:
+                farmer_q = farmer_q.filter(FarmerProfile.region == region_str)
+            recipients = farmer_q.all()
+
+        elif author.role == "farmer":
+            # Active agents in the same kebele
+            agent_q = (
+                db.session.query(User)
+                .join(ExtensionAgent, ExtensionAgent.user_id == User.id)
+                .filter(
+                    User.role == "extension_agent",
+                    User.is_active.is_(True),
+                    ExtensionAgent.account_status == "active",
+                )
+                .filter(User.id != author.id)
+            )
+            if kebele_id:
+                agent_q = agent_q.filter(ExtensionAgent.kebele_id == kebele_id)
+            elif woreda:
+                agent_q = agent_q.filter(
+                    ExtensionAgent.region == region_str,
+                    ExtensionAgent.woreda == woreda,
+                )
+            else:
+                agent_q = agent_q.filter(ExtensionAgent.region == region_str)
+            recipients = agent_q.all()
+
+        if not recipients:
+            return
+
+        # ── Kebele display name for the notification body ─────────────────
+        kebele_display = "your Kebele"
+        if kebele_id:
+            keb_record = db.session.get(GeographyKebele, kebele_id)
+            if keb_record and keb_record.name_en:
+                kebele_display = keb_record.name_en
+
+        # ── Build bilingual titles / messages ─────────────────────────────
+        topic = post.post_type or "post"
+        topic_am_map = {
+            "question":     "ጥያቄ",
+            "advisory":     "ምክር",
+            "announcement": "ማስታወቂያ",
+            "alert":        "ማስጠንቀቂያ",
+        }
+        topic_am = topic_am_map.get(topic, "ልጥፍ")
+
+        if author.role == "extension_agent":
+            title_en = f"New {topic} in {kebele_display}"
+            title_am = f"አዲስ {topic_am} ፣ {kebele_display}"
+            msg_en   = (
+                f"{author_label} shared a new {topic} in {kebele_display}: "
+                f"{post.title[:120]}"
+            )
+            msg_am   = (
+                f"{author_label} አዲስ {topic_am} አጋርቷል ({kebele_display}): "
+                f"{post.title[:120]}"
+            )
+        else:
+            title_en = f"New farmer post in {kebele_display}"
+            title_am = f"አዲስ የአርሶ አደር ልጥፍ — {kebele_display}"
+            msg_en   = (
+                f"Farmer {author_label} posted a {topic} in {kebele_display}: "
+                f"{post.title[:120]}"
+            )
+            msg_am   = (
+                f"አርሶ አደር {author_label} {topic_am} ተለጠፈ ({kebele_display}): "
+                f"{post.title[:120]}"
+            )
+
+        # ── Create one notification per recipient (deduped) ───────────────
+        created: list[FarmerNotification] = []
+        for recipient in recipients:
+            dedupe = f"community-post:{post.id}:{recipient.id}"
+            # Check if already exists (retry-safe)
+            exists = (
+                FarmerNotification.query
+                .filter_by(dedupe_key=dedupe)
+                .first()
+            )
+            if exists:
+                continue
+            notif = FarmerNotification(
+                user_id=recipient.id,
+                title_en=title_en,
+                title_am=title_am,
+                message_en=msg_en,
+                message_am=msg_am,
+                region=region_str,
+                notification_type="community_post",
+                dedupe_key=dedupe,
+                discussion_post_id=post.id,
+            )
+            db.session.add(notif)
+            created.append(notif)
+
+        if not created:
+            return
+
+        db.session.commit()
+
+        # ── Optional Web Push to farmers ──────────────────────────────────
+        for notif in created:
+            recipient = db.session.get(User, notif.user_id)
+            if recipient and recipient.role == "farmer":
+                try:
+                    from backend.app.services.web_push_service import WebPushService
+                    WebPushService.enqueue_notification(notif)
+                except Exception:
+                    pass  # best-effort
+
+    except Exception:
+        db.session.rollback()
+        current_app.logger.exception(
+            "Could not create community-post notifications for post %s",
+            getattr(post, "id", "?"),
+        )
+
+
+# =========================================================
 # Create Post
 # =========================================================
 
@@ -898,6 +1089,10 @@ def create_post():
 
     db.session.add(post)
     db.session.commit()
+
+    # Fire-and-forget: notify area recipients after the post is committed.
+    # Failures are logged and suppressed — post creation always succeeds.
+    _notify_community_post(post)
 
     return success_response(
         _serialize_post(post, user),

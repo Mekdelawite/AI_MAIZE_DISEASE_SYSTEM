@@ -45,6 +45,7 @@ from backend.app.routes.auth import auth_bp
 from backend.app.routes.profile import profile_bp
 from backend.app.routes.weather import weather_bp
 from backend.app.routes.extension import extension_bp
+from backend.app.routes.extension_agent import extension_agent_bp
 from backend.app.routes.admin import admin_bp
 from backend.app.routes.discussion import discussion_bp
 from backend.app.routes.sms import sms_bp
@@ -150,6 +151,7 @@ def create_app(
     app.register_blueprint(profile_bp)
     app.register_blueprint(weather_bp)
     app.register_blueprint(extension_bp)
+    app.register_blueprint(extension_agent_bp)
     app.register_blueprint(admin_bp)
     app.register_blueprint(sms_bp)
     app.register_blueprint(outbreak_alert_bp)

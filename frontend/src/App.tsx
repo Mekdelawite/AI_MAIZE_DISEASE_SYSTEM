@@ -41,6 +41,7 @@ const NotFoundPage = lazy(() => import('./pages/NotFoundPage').then((page) => ({
 const OutbreakManagementPage = lazy(() => import('./pages/OutbreakManagementPage').then((page) => ({ default: page.OutbreakManagementPage })));
 const OutbreakSmsPage = lazy(() => import('./pages/OutbreakSmsPage').then((page) => ({ default: page.OutbreakSmsPage })));
 const ExtensionOutbreakPage = lazy(() => import('./pages/ExtensionOutbreakPage').then((page) => ({ default: page.ExtensionOutbreakPage })));
+const ExtensionKebeleReportPage = lazy(() => import('./pages/ExtensionKebeleReportPage').then((page) => ({ default: page.ExtensionKebeleReportPage })));
 const PasswordRecoveryPage = lazy(() => import('./pages/PasswordRecoveryPage').then((page) => ({ default: page.PasswordRecoveryPage })));
 const ProfilePage = lazy(() => import('./pages/ProfilePage').then((page) => ({ default: page.ProfilePage })));
 const RegisterPage = lazy(() => import('./pages/RegisterPage').then((page) => ({ default: page.RegisterPage })));
@@ -452,6 +453,14 @@ export default function App() {
               element={
                 <ProtectedRoute allowedRoles={['extension_agent']}>
                   <ExtensionOutbreakPage />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/extension/report"
+              element={
+                <ProtectedRoute allowedRoles={['extension_agent']}>
+                  <ExtensionKebeleReportPage />
                 </ProtectedRoute>
               }
             />

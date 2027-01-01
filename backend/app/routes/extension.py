@@ -185,6 +185,35 @@ def _get_agent_location(
     )
 
 
+def _agent_assignment_dict(
+    agent_profile: ExtensionAgent,
+) -> dict:
+    """
+    Build the standard ``agent_assignment`` response block.
+
+    Includes region, woreda, kebele name, and kebele_id so
+    the UI can display the active kebele and pass the guard
+    check without a false "assignment missing" error.
+    """
+
+    kebele_name: str | None = None
+    if agent_profile.kebele_record is not None:
+        kebele_name = agent_profile.kebele_record.name_en or None
+    elif agent_profile.kebele_id:
+        # Relationship not yet loaded — resolve directly.
+        from backend.app.models.administrative_division import GeographyKebele as _GK
+        record = db.session.get(_GK, agent_profile.kebele_id)
+        if record is not None:
+            kebele_name = record.name_en or None
+
+    return {
+        "region": (agent_profile.region or "").strip() or None,
+        "woreda": (agent_profile.woreda or "").strip() or None,
+        "kebele": kebele_name,
+        "kebele_id": agent_profile.kebele_id or None,
+    }
+
+
 def _diagnosis_is_in_agent_area(
     diagnosis: DiagnosisRecord,
     agent_profile: ExtensionAgent,
@@ -364,6 +393,20 @@ def _serialize_diagnosis(
             "kebele": (
                 farmer_profile.kebele
                 if farmer_profile
+                else None
+            ),
+
+            # Coordinates are stored as Numeric(9,6); cast to float so
+            # JSON serialization emits a number, not a Decimal string.
+            "latitude": (
+                float(farmer_profile.latitude)
+                if farmer_profile and farmer_profile.latitude is not None
+                else None
+            ),
+
+            "longitude": (
+                float(farmer_profile.longitude)
+                if farmer_profile and farmer_profile.longitude is not None
                 else None
             ),
         },
@@ -830,14 +873,9 @@ def get_diagnoses():
 
         return success_response(
             {
-                "agent_assignment": {
-                    "region": agent_region,
-                    "woreda": (
-                        agent_woreda
-                        if agent_woreda
-                        else None
-                    ),
-                },
+                "agent_assignment": _agent_assignment_dict(
+                    agent_profile
+                ),
 
                 "filters": {
                     "farmer_id": farmer_id,
@@ -950,14 +988,9 @@ def get_diagnosis(
 
         return success_response(
             {
-                "agent_assignment": {
-                    "region": (
-                        agent_profile.region
-                    ),
-                    "woreda": (
-                        agent_profile.woreda
-                    ),
-                },
+                "agent_assignment": _agent_assignment_dict(
+                    agent_profile
+                ),
 
                 "diagnosis": (
                     _serialize_diagnosis(
@@ -1291,14 +1324,9 @@ def get_regional_dashboard():
 
         return success_response(
             {
-                "agent_assignment": {
-                    "region": agent_region,
-                    "woreda": (
-                        agent_woreda
-                        if agent_woreda
-                        else None
-                    ),
-                },
+                "agent_assignment": _agent_assignment_dict(
+                    agent_profile
+                ),
 
                 "summary": {
                     "total_diagnoses": (
@@ -1680,14 +1708,9 @@ def get_geo_diseases():
 
         return success_response(
             {
-                "agent_assignment": {
-                    "region": agent_region,
-                    "woreda": (
-                        agent_woreda
-                        if agent_woreda
-                        else None
-                    ),
-                },
+                "agent_assignment": _agent_assignment_dict(
+                    agent_profile
+                ),
 
                 "filters": {
                     "disease_class": (

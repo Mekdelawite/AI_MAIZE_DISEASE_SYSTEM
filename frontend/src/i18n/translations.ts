@@ -155,6 +155,7 @@ export const translations: Record<SupportedLanguage, Record<string, string>> = {
     navAdminOutbreakSms: 'Send Outbreak SMS',
     navAdminReports: 'Reports',
     navExtOutbreaks: 'Outbreak Alerts',
+    navExtReport: 'Kebele Report',
 
     // Landing Page
     heroKicker: 'Ethiopian Smallholder Maize Advisory System',
@@ -915,6 +916,7 @@ export const translations: Record<SupportedLanguage, Record<string, string>> = {
     navAdminOutbreakSms: 'የወረርሽኝ SMS ላክ',
     navAdminReports: 'ሪፖርቶች',
     navExtOutbreaks: 'የወረርሽኝ ማስጠንቀቂያዎች',
+    navExtReport: 'የቀበሌ ሪፖርት',
 
     // Landing Page
     heroKicker: 'ለኢትዮጵያ የበቆሎ አምራች አርሶ አደሮች የተዘጋጀ',

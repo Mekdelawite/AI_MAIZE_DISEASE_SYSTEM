@@ -1111,6 +1111,63 @@ def get_regional_statistics():
 # GEO-DISEASE MAP
 # =========================================================
 
+# =========================================================
+# HIERARCHICAL STATISTICS
+# =========================================================
+
+@admin_bp.get("/hierarchical-stats")
+@jwt_required()
+@roles_required("admin")
+def get_hierarchical_stats():
+    """
+    Return aggregated statistics for every administrative
+    unit at the requested level.
+
+    Required query parameter:
+        level   — region | zone | woreda | kebele
+
+    Optional scope parameters (cascade top-down):
+        region_id
+        zone_id
+        woreda_id
+
+    Optional filters:
+        disease_class
+        start_date   (YYYY-MM-DD)
+        end_date     (YYYY-MM-DD)
+    """
+    level = (request.args.get("level") or "").strip().lower()
+    region_id = request.args.get("region_id") or None
+    zone_id = request.args.get("zone_id") or None
+    woreda_id = request.args.get("woreda_id") or None
+    disease_class = request.args.get("disease_class") or None
+    start_date = request.args.get("start_date") or None
+    end_date = request.args.get("end_date") or None
+
+    try:
+        data = AdminService.get_hierarchical_stats(
+            level=level,
+            region_id=region_id,
+            zone_id=zone_id,
+            woreda_id=woreda_id,
+            disease_class=disease_class,
+            start_date=start_date,
+            end_date=end_date,
+        )
+        return success_response(data)
+    except InvalidDateFilterError as exc:
+        return error_response("INVALID_DATE_FILTER", str(exc), 400)
+    except ValueError as exc:
+        return error_response("INVALID_FILTER", str(exc), 400)
+    except Exception:
+        current_app.logger.exception("Failed to retrieve hierarchical statistics.")
+        return error_response(
+            "HIERARCHICAL_STATS_ERROR",
+            "Unable to retrieve hierarchical statistics.",
+            500,
+        )
+
+
 @admin_bp.get("/geo-diseases")
 @jwt_required()
 @roles_required("admin")

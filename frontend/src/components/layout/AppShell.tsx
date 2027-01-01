@@ -285,7 +285,7 @@ export const AppShell: React.FC<{
     { to: '/farmer/discussion', labelKey: 'navDiscussion', icon: MessageSquare },
     { to: '/messages', labelKey: 'navMessages', icon: MessageSquare },
     { to: '/extension/outbreaks', labelKey: 'navExtOutbreaks', icon: AlertOctagon },
-    { to: '/admin/reports', labelKey: 'navAdminReports', icon: FileSpreadsheet },
+    { to: '/extension/report', labelKey: 'navExtReport', icon: FileSpreadsheet },
   ];
 
   const adminNav: NavItem[] = [
@@ -504,21 +504,10 @@ export const AppShell: React.FC<{
                 <Menu className="w-5 h-5" />
               </button>
             )}
-            <div className="flex items-center gap-2 text-xs text-stone-500 dark:text-stone-400 truncate">
-              <span className="font-medium text-stone-700 dark:text-stone-300">{roleLabel}</span>
-              <span aria-hidden="true">/</span>
-              <span className="text-stone-900 dark:text-stone-100 font-semibold truncate">{pageTitle}</span>
-            </div>
           </div>
 
           <div className="flex min-w-0 shrink-0 items-center gap-1.5 sm:gap-3">
-            {effectiveRole === 'farmer' && (
-              <input
-                type="search"
-                placeholder={language === 'am' ? 'ፈልግ...' : 'Search...'}
-                className="hidden h-10 w-48 rounded-full border border-slate-100 bg-slate-50 px-4 text-xs text-slate-700 outline-none focus:border-emerald-300 focus:ring-2 focus:ring-emerald-100 lg:block"
-              />
-            )}
+
             {effectiveRole && (
               <div className="relative">
                 <button

@@ -219,6 +219,45 @@ export const adminService = {
     return apiRequest('/api/admin/regional-statistics', { method: 'GET', params });
   },
 
+  async getHierarchicalStats(params: {
+    level: 'region' | 'zone' | 'woreda' | 'kebele';
+    region_id?: string;
+    zone_id?: string;
+    woreda_id?: string;
+    disease_class?: string;
+    start_date?: string;
+    end_date?: string;
+  }): Promise<{
+    level: string;
+    filters: Record<string, string | null>;
+    summary: {
+      total_units: number;
+      units_with_activity: number;
+      reporting_rate: number;
+      total_diagnoses: number;
+      healthy_cases: number;
+      diseased_cases: number;
+      total_farmers: number;
+      active_agents: number;
+    };
+    disease_breakdown: { disease_class: string; count: number; pct: number }[];
+    rows: {
+      id: string;
+      name: string;
+      parent_id: string | null;
+      parent_name: string | null;
+      total_diagnoses: number;
+      healthy_cases: number;
+      diseased_cases: number;
+      total_farmers: number;
+      active_agents: number;
+      disease_breakdown: { disease_class: string; count: number; pct: number }[];
+      last_activity: string | null;
+    }[];
+  }> {
+    return apiRequest('/api/admin/hierarchical-stats', { method: 'GET', params });
+  },
+
   async getGeoDiseases(params?: { disease_class?: string; start_date?: string; end_date?: string }): Promise<any[]> {
     const res = await apiRequest<any>('/api/admin/geo-diseases', { method: 'GET', params });
     if (Array.isArray(res)) return res;
@@ -321,11 +360,29 @@ export const adminService = {
   },
 
   // Reports
-  async downloadPdfReport(filters: { disease_class?: string; start_date?: string; end_date?: string }) {
+  async downloadPdfReport(filters: {
+    disease_class?: string;
+    start_date?: string;
+    end_date?: string;
+    level?: string;
+    region_id?: string;
+    zone_id?: string;
+    woreda_id?: string;
+    kebele_id_scope?: string;
+  }) {
     return apiDownloadBlob('/api/admin/reports/pdf', filters);
   },
 
-  async downloadCsvReport(filters: { disease_class?: string; start_date?: string; end_date?: string }) {
+  async downloadCsvReport(filters: {
+    disease_class?: string;
+    start_date?: string;
+    end_date?: string;
+    level?: string;
+    region_id?: string;
+    zone_id?: string;
+    woreda_id?: string;
+    kebele_id_scope?: string;
+  }) {
     return apiDownloadBlob('/api/admin/reports/csv', filters);
   },
 };

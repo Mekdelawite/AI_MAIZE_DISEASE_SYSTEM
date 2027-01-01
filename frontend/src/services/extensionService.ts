@@ -16,6 +16,32 @@ function normalizeDiagnosis(item: any): DiagnosisHistoryItem {
   const farmer = item?.farmer || {};
   const location = item?.farmer_location || item?.location || {};
 
+  // Resolve latitude/longitude: top-level first, then farmer_location, then farmer_profile
+  const rawLat =
+    item?.latitude ??
+    location?.latitude ??
+    item?.farmer_profile?.latitude ??
+    null;
+  const rawLng =
+    item?.longitude ??
+    location?.longitude ??
+    item?.farmer_profile?.longitude ??
+    null;
+
+  // Parse string coords (some backends serialise as strings)
+  const parsedLat = rawLat !== null && rawLat !== undefined ? Number(rawLat) : null;
+  const parsedLng = rawLng !== null && rawLng !== undefined ? Number(rawLng) : null;
+
+  // Treat (0, 0) and NaN as unmapped
+  const latitude =
+    parsedLat !== null && !isNaN(parsedLat) && !(parsedLat === 0 && parsedLng === 0)
+      ? parsedLat
+      : null;
+  const longitude =
+    parsedLng !== null && !isNaN(parsedLng) && !(parsedLat === 0 && parsedLng === 0)
+      ? parsedLng
+      : null;
+
   return {
     ...item,
     id: item?.id ?? item?.diagnosis_id,
@@ -27,7 +53,20 @@ function normalizeDiagnosis(item: any): DiagnosisHistoryItem {
     woreda: item?.woreda ?? location.woreda,
     kebele: item?.kebele ?? location.kebele,
     heatmap_url: item?.heatmap_url ?? item?.heatmap_path,
+    latitude,
+    longitude,
   };
+}
+
+export interface CommentResult {
+  comment: {
+    id: number;
+    diagnosis_id: number;
+    comment: string;
+    created_at: string;
+  };
+  farmer_notified: boolean;
+  messaging_warning?: string;
 }
 
 export const extensionService = {
@@ -68,6 +107,24 @@ export const extensionService = {
       method: 'GET',
     });
     return normalizeDiagnosis(res?.diagnosis || res);
+  },
+
+  async addComment(caseId: string | number, comment: string): Promise<CommentResult> {
+    // extension_agent_bp is mounted at /api/extension-agent
+    const res = await apiRequest<any>(
+      `/api/extension-agent/diagnoses/${encodeURIComponent(String(caseId))}/comments`,
+      {
+        method: 'POST',
+        body: { comment },
+      }
+    );
+    // Normalise response regardless of envelope shape
+    const data = res?.data ?? res;
+    return {
+      comment: data?.comment,
+      farmer_notified: Boolean(data?.farmer_notified ?? false),
+      messaging_warning: data?.messaging_warning ?? undefined,
+    };
   },
 
   async getGeoDiseases(filters?: { disease_class?: string; start_date?: string; end_date?: string }): Promise<any[]> {

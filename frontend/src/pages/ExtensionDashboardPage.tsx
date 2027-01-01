@@ -94,8 +94,9 @@ export const ExtensionDashboardPage: React.FC = () => {
     data?.total_diagnoses ?? data?.summary?.total_diagnoses ?? data?.total_cases ?? null;
   const assignedFarmers =
     data?.total_farmers ?? data?.summary?.total_farmers ?? data?.assigned_farmers ?? null;
-  const assignedRegion = data?.region || data?.assignment?.region || null;
-  const assignedWoreda = data?.woreda || data?.assignment?.woreda || null;
+  const assignedRegion = data?.agent_assignment?.region || data?.region || data?.assignment?.region || null;
+  const assignedWoreda = data?.agent_assignment?.woreda || data?.woreda || data?.assignment?.woreda || null;
+  const assignedKebele = data?.agent_assignment?.kebele || null;
 
   return (
     <AppShell
@@ -148,7 +149,7 @@ export const ExtensionDashboardPage: React.FC = () => {
               {language === 'am' ? 'አርሶ አደሮችን በምክር ይደግፉ፣ የበሽታ ስርጭትን ይከታተሉ እና ጤናማ የበቆሎ ምርትን ያበረታቱ።' : 'Support farmers with timely advice, monitor disease reports, and help strengthen maize production in your community.'}
             </p>
             <div className="mt-5 flex flex-wrap gap-2 text-xs text-white/95">
-              <span className="rounded-full border border-white/25 bg-black/15 px-3 py-1.5">{assignedRegion || (language === 'am' ? 'የተመደበ ክልል' : 'Assigned region')}{assignedWoreda ? ` · ${assignedWoreda}` : ''}</span>
+              <span className="rounded-full border border-white/25 bg-black/15 px-3 py-1.5">{assignedRegion || (language === 'am' ? 'የተመደበ ክልል' : 'Assigned region')}{assignedWoreda ? ` · ${assignedWoreda}` : ''}{assignedKebele ? ` · ${assignedKebele}` : ''}</span>
               <span className="rounded-full border border-white/25 bg-black/15 px-3 py-1.5">{totalDiagnoses ?? '—'} {language === 'am' ? 'ምርመራዎች' : 'diagnoses'}</span>
             </div>
           </div>
@@ -190,8 +191,8 @@ export const ExtensionDashboardPage: React.FC = () => {
                 </div>
                 <div className="rounded-xl border border-white bg-white/90 p-4 shadow-sm dark:border-stone-800 dark:bg-[#121A16]">
                   <MapPin className="h-5 w-5 text-amber-700 dark:text-amber-400" />
-                  <p className="mt-3 truncate text-base font-bold text-stone-900 dark:text-stone-100">{assignedWoreda || assignedRegion || '—'}</p>
-                  <p className="mt-0.5 text-xs text-stone-600 dark:text-stone-400">{language === 'am' ? 'የተመደበ አካባቢ' : 'Assigned jurisdiction'}</p>
+                  <p className="mt-3 truncate text-base font-bold text-stone-900 dark:text-stone-100">{assignedKebele || assignedWoreda || assignedRegion || '—'}</p>
+                  <p className="mt-0.5 text-xs text-stone-600 dark:text-stone-400">{language === 'am' ? 'የተመደበ ቀበሌ/አካባቢ' : 'Assigned kebele / jurisdiction'}</p>
                 </div>
               </div>
             </section>

@@ -908,15 +908,22 @@ class AdminService:
         disease_class: str | None = None,
         start_date: str | None = None,
         end_date: str | None = None,
+        kebele_id: str | None = None,
+        kebele: str | None = None,
+        woreda: str | None = None,
+        region: str | None = None,
     ) -> dict[str, Any]:
         """
-        Generate geographic and disease statistics
-        for the administrator.
+        Generate geographic and disease statistics.
 
         Optional filters:
             disease_class
             start_date
             end_date
+            kebele_id    -- restrict to a single kebele by ID (strict FK)
+            kebele       -- restrict to a single kebele (name_en)
+            woreda       -- restrict to a single woreda
+            region       -- restrict to a single region
         """
 
         query, normalized_disease_class = (
@@ -927,6 +934,33 @@ class AdminService:
                 end_date=end_date,
             )
         )
+
+        # --------------------------------------------------
+        # GEOGRAPHY RESTRICTION
+        # When a kebele_id/kebele/woreda/region is supplied
+        # the query is narrowed by joining through FarmerProfile.
+        # kebele_id is the preferred strict FK-based filter.
+        # --------------------------------------------------
+
+        _kebele_id_norm = kebele_id.strip() if kebele_id else None
+        _kebele_norm = kebele.strip() if kebele else None
+        _woreda_norm = woreda.strip() if woreda else None
+        _region_norm = region.strip() if region else None
+
+        if _kebele_id_norm or _kebele_norm or _woreda_norm or _region_norm:
+            query = (
+                query
+                .join(FarmerProfile, FarmerProfile.user_id == DiagnosisRecord.user_id)
+            )
+            if _region_norm:
+                query = query.filter(FarmerProfile.region == _region_norm)
+            if _woreda_norm:
+                query = query.filter(FarmerProfile.woreda == _woreda_norm)
+            if _kebele_norm:
+                query = query.filter(FarmerProfile.kebele == _kebele_norm)
+            # Strict kebele_id filter (preferred for extension-agent reports)
+            if _kebele_id_norm:
+                query = query.filter(FarmerProfile.kebele_id == _kebele_id_norm)
 
         diagnoses = query.all()
 
@@ -1220,6 +1254,301 @@ class AdminService:
         }
 
     # =====================================================
+    # HIERARCHICAL STATISTICS  (Region → Zone → Woreda → Kebele)
+    # =====================================================
+
+    @classmethod
+    def get_hierarchical_stats(
+        cls,
+        level: str,
+        region_id: str | None = None,
+        zone_id: str | None = None,
+        woreda_id: str | None = None,
+        disease_class: str | None = None,
+        start_date: str | None = None,
+        end_date: str | None = None,
+    ) -> dict[str, Any]:
+        """
+        Return aggregated statistics for every unit at *level* that
+        falls under the supplied parent filters.
+
+        level must be one of: 'region', 'zone', 'woreda', 'kebele'.
+
+        Parent IDs narrow the scope:
+            region_id  – required when level is zone/woreda/kebele
+            zone_id    – required when level is woreda/kebele
+            woreda_id  – required when level is kebele
+
+        Each row in the returned list contains:
+            id, name, parent details,
+            total_diagnoses, healthy_cases, diseased_cases,
+            disease_breakdown (list, zero-safe percentages),
+            total_farmers, active_agents,
+            last_activity (ISO string or null),
+            reporting_rate (% of sub-units with ≥1 diagnosis).
+        """
+        from sqlalchemy import func, case as sa_case, distinct
+
+        valid_levels = {"region", "zone", "woreda", "kebele"}
+        if level not in valid_levels:
+            raise InvalidDateFilterError(f"level must be one of {sorted(valid_levels)}.")
+
+        # ── apply date / disease filter to DiagnosisRecord ──────────
+        diag_q, norm_disease = cls._apply_diagnosis_filters(
+            DiagnosisRecord.query,
+            disease_class=disease_class,
+            start_date=start_date,
+            end_date=end_date,
+        )
+
+        # ── join diagnosis → farmer_profiles ─────────────────────────
+        diag_q = diag_q.join(FarmerProfile, FarmerProfile.user_id == DiagnosisRecord.user_id)
+
+        # ── apply parent-scope filters ────────────────────────────────
+        if region_id:
+            region_id = region_id.strip()
+            diag_q = diag_q.join(
+                GeographyKebele, GeographyKebele.id == FarmerProfile.kebele_id
+            ).join(
+                GeographyWoreda, GeographyWoreda.id == GeographyKebele.woreda_id
+            )
+            if zone_id:
+                zone_id = zone_id.strip()
+                diag_q = diag_q.filter(GeographyWoreda.zone_id == zone_id)
+            if woreda_id:
+                woreda_id = woreda_id.strip()
+                diag_q = diag_q.filter(GeographyKebele.woreda_id == woreda_id)
+            # Always filter by region via zone
+            diag_q = diag_q.join(
+                GeographyZone, GeographyZone.id == GeographyWoreda.zone_id
+            ).filter(GeographyZone.region_id == region_id)
+
+        diagnoses_all = diag_q.all()
+
+        # ── build lookup: geo-unit → stats ───────────────────────────
+        # Key depends on level: for 'region' → FarmerProfile.region (text)
+        # for zone/woreda/kebele → kebele_id → walk the hierarchy
+
+        # Pre-load geography hierarchy for ID → name resolution
+        region_map: dict[str, str] = {
+            r.id: r.name_en
+            for r in GeographyRegion.query.all()
+        }
+        zone_map: dict[str, tuple[str, str]] = {
+            z.id: (z.name_en, z.region_id)
+            for z in GeographyZone.query.all()
+        }
+        woreda_map: dict[str, tuple[str, str]] = {
+            w.id: (w.name_en, w.zone_id)
+            for w in GeographyWoreda.query.all()
+        }
+        kebele_map: dict[str, tuple[str, str]] = {
+            k.id: (k.name_en, k.woroda_id if hasattr(k, "woroda_id") else k.woreda_id)
+            for k in GeographyKebele.query.all()
+        }
+
+        # unit_key → {"total":0,"healthy":0,"diseased":0,
+        #              "diseases":{cls:count}, "farmers":set(),
+        #              "last_activity": None}
+        stats: dict[str, dict[str, Any]] = {}
+
+        def _unit_key(fp: FarmerProfile) -> str | None:
+            """Return the grouping key for this farmer profile at the requested level."""
+            if level == "region":
+                return fp.region or None
+            kid = fp.kebele_id
+            if not kid:
+                return None
+            if level == "kebele":
+                return kid
+            # Need to walk up
+            kid_entry = kebele_map.get(kid)
+            if not kid_entry:
+                return None
+            _wid = kid_entry[1]
+            if level == "woreda":
+                return _wid
+            wid_entry = woreda_map.get(_wid)
+            if not wid_entry:
+                return None
+            _zid = wid_entry[1]
+            if level == "zone":
+                return _zid
+            return None
+
+        for diag in diagnoses_all:
+            fp = FarmerProfile.query.filter_by(user_id=diag.user_id).first()
+            if fp is None:
+                continue
+            key = _unit_key(fp)
+            if key is None:
+                continue
+            if key not in stats:
+                stats[key] = {
+                    "total": 0, "healthy": 0, "diseased": 0,
+                    "diseases": {}, "farmers": set(), "last_ts": None,
+                }
+            s = stats[key]
+            s["total"] += 1
+            dc = (diag.disease_class or "Unknown").strip()
+            if dc.lower() == "healthy":
+                s["healthy"] += 1
+            else:
+                s["diseased"] += 1
+            s["diseases"][dc] = s["diseases"].get(dc, 0) + 1
+            s["farmers"].add(diag.user_id)
+            ts = diag.created_at
+            if ts and (s["last_ts"] is None or ts > s["last_ts"]):
+                s["last_ts"] = ts
+
+        # ── count active extension agents per unit ────────────────────
+        agent_q = (
+            db.session.query(ExtensionAgent)
+            .filter(ExtensionAgent.account_status == "active")
+        )
+        agent_unit: dict[str, int] = {}  # unit_key → count
+        for agent in agent_q.all():
+            kid = agent.kebele_id
+            if not kid:
+                continue
+            if level == "region":
+                akey = agent.region or None
+            elif level == "kebele":
+                akey = kid
+            elif level == "woreda":
+                kentry = kebele_map.get(kid)
+                akey = kentry[1] if kentry else None
+            elif level == "zone":
+                kentry = kebele_map.get(kid)
+                if not kentry:
+                    continue
+                wentry = woreda_map.get(kentry[1])
+                akey = wentry[1] if wentry else None
+            else:
+                continue
+            if akey:
+                agent_unit[akey] = agent_unit.get(akey, 0) + 1
+
+        # ── enumerate all units at this level (geography tables) ─────
+        def _geo_units() -> list[dict[str, Any]]:
+            if level == "region":
+                q = GeographyRegion.query.order_by(GeographyRegion.name_en)
+                return [{"id": r.id, "name": r.name_en, "parent_id": None} for r in q.all()]
+            elif level == "zone":
+                q = GeographyZone.query.order_by(GeographyZone.name_en)
+                if region_id:
+                    q = q.filter(GeographyZone.region_id == region_id)
+                return [
+                    {"id": z.id, "name": z.name_en,
+                     "parent_id": z.region_id,
+                     "parent_name": region_map.get(z.region_id, z.region_id)}
+                    for z in q.all()
+                ]
+            elif level == "woreda":
+                q = GeographyWoreda.query.order_by(GeographyWoreda.name_en)
+                if zone_id:
+                    q = q.filter(GeographyWoreda.zone_id == zone_id)
+                elif region_id:
+                    q = q.join(GeographyZone, GeographyZone.id == GeographyWoreda.zone_id).filter(
+                        GeographyZone.region_id == region_id
+                    )
+                return [
+                    {"id": w.id, "name": w.name_en,
+                     "parent_id": w.zone_id,
+                     "parent_name": zone_map.get(w.zone_id, (w.zone_id, ""))[0]}
+                    for w in q.all()
+                ]
+            else:  # kebele
+                q = GeographyKebele.query.filter(
+                    GeographyKebele.verification_status == "verified"
+                ).order_by(GeographyKebele.name_en)
+                if woreda_id:
+                    q = q.filter(GeographyKebele.woreda_id == woreda_id)
+                elif zone_id:
+                    q = q.join(GeographyWoreda, GeographyWoreda.id == GeographyKebele.woreda_id).filter(
+                        GeographyWoreda.zone_id == zone_id
+                    )
+                elif region_id:
+                    q = (
+                        q.join(GeographyWoreda, GeographyWoreda.id == GeographyKebele.woreda_id)
+                        .join(GeographyZone, GeographyZone.id == GeographyWoreda.zone_id)
+                        .filter(GeographyZone.region_id == region_id)
+                    )
+                return [
+                    {"id": k.id, "name": k.name_en,
+                     "parent_id": k.woreda_id,
+                     "parent_name": woreda_map.get(k.woreda_id, (k.woreda_id, ""))[0]}
+                    for k in q.all()
+                ]
+
+        units = _geo_units()
+        total_units = len(units)
+        units_with_diags = sum(1 for u in units if u["id"] in stats or u["name"] in stats)
+
+        rows: list[dict[str, Any]] = []
+        for u in units:
+            key = u["id"] if level != "region" else u["name"]
+            s = stats.get(key, {})
+            total = s.get("total", 0)
+            diseases = s.get("diseases", {})
+            breakdown = []
+            for dname, dcount in sorted(diseases.items(), key=lambda x: -x[1]):
+                pct = round((dcount / total * 100), 1) if total > 0 else 0.0
+                breakdown.append({"disease_class": dname, "count": dcount, "pct": pct})
+            last_ts = s.get("last_ts")
+            rows.append({
+                "id": u["id"],
+                "name": u["name"],
+                "parent_id": u.get("parent_id"),
+                "parent_name": u.get("parent_name"),
+                "total_diagnoses": total,
+                "healthy_cases": s.get("healthy", 0),
+                "diseased_cases": s.get("diseased", 0),
+                "total_farmers": len(s.get("farmers", set())),
+                "active_agents": agent_unit.get(key, 0),
+                "disease_breakdown": breakdown,
+                "last_activity": last_ts.isoformat() if last_ts else None,
+            })
+
+        reporting_rate = round(units_with_diags / total_units * 100, 1) if total_units > 0 else 0.0
+
+        # ── overall disease totals for chart ─────────────────────────
+        combined_diseases: dict[str, int] = {}
+        for s in stats.values():
+            for dc, cnt in s.get("diseases", {}).items():
+                combined_diseases[dc] = combined_diseases.get(dc, 0) + cnt
+        total_all = sum(combined_diseases.values())
+        chart_breakdown = [
+            {"disease_class": dc, "count": cnt,
+             "pct": round(cnt / total_all * 100, 1) if total_all > 0 else 0.0}
+            for dc, cnt in sorted(combined_diseases.items(), key=lambda x: -x[1])
+        ]
+
+        return {
+            "level": level,
+            "filters": {
+                "region_id": region_id,
+                "zone_id": zone_id,
+                "woreda_id": woreda_id,
+                "disease_class": norm_disease,
+                "start_date": start_date,
+                "end_date": end_date,
+            },
+            "summary": {
+                "total_units": total_units,
+                "units_with_activity": units_with_diags,
+                "reporting_rate": reporting_rate,
+                "total_diagnoses": sum(s.get("total", 0) for s in stats.values()),
+                "healthy_cases": sum(s.get("healthy", 0) for s in stats.values()),
+                "diseased_cases": sum(s.get("diseased", 0) for s in stats.values()),
+                "total_farmers": len({uid for s in stats.values() for uid in s.get("farmers", set())}),
+                "active_agents": sum(agent_unit.values()),
+            },
+            "disease_breakdown": chart_breakdown,
+            "rows": rows,
+        }
+
+    # =====================================================
     # GLOBAL GEO-DISEASE CASES
     # =====================================================
 
@@ -1230,13 +1559,22 @@ class AdminService:
         start_date: str | None = None,
         end_date: str | None = None,
         include_coverage: bool = False,
+        kebele_id: str | None = None,
+        kebele: str | None = None,
+        woreda: str | None = None,
+        region: str | None = None,
     ) -> list[dict[str, Any]] | dict[str, Any]:
         """
-        Retrieve geographically located diagnosis cases
-        across all farmer regions.
+        Retrieve geographically located diagnosis cases.
 
         Only diagnosis records belonging to farmers with
         both latitude and longitude are returned.
+
+        Optional geography restriction:
+            kebele_id   -- restrict to a single kebele by ID (strict FK)
+            kebele      -- restrict to a single kebele (name_en)
+            woreda      -- restrict to a single woreda
+            region      -- restrict to a single region
         """
 
         query, _ = cls._apply_diagnosis_filters(
@@ -1245,6 +1583,25 @@ class AdminService:
             start_date=start_date,
             end_date=end_date,
         )
+
+        _kebele_id_norm = kebele_id.strip() if kebele_id else None
+        _kebele_norm = kebele.strip() if kebele else None
+        _woreda_norm = woreda.strip() if woreda else None
+        _region_norm = region.strip() if region else None
+
+        if _kebele_id_norm or _kebele_norm or _woreda_norm or _region_norm:
+            query = (
+                query
+                .join(FarmerProfile, FarmerProfile.user_id == DiagnosisRecord.user_id)
+            )
+            if _region_norm:
+                query = query.filter(FarmerProfile.region == _region_norm)
+            if _woreda_norm:
+                query = query.filter(FarmerProfile.woreda == _woreda_norm)
+            if _kebele_norm:
+                query = query.filter(FarmerProfile.kebele == _kebele_norm)
+            if _kebele_id_norm:
+                query = query.filter(FarmerProfile.kebele_id == _kebele_id_norm)
 
         diagnoses = (
             query
